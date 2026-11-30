@@ -1,0 +1,27 @@
+name: AI Code Review
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ai-review-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    uses: __FACTORY_REPO__/.github/workflows/reusable-ai-review.yml@__FACTORY_REF__
+    with:
+      factory_repo: "__FACTORY_REPO__"
+      factory_ref: "__FACTORY_REF__"
+      primary_provider: "anthropic"
+      primary_model: "claude-opus-4-1"
+      secondary_provider: "anthropic"
+      secondary_model: "claude-sonnet-4-5"
+    secrets:
+      PRIMARY_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      SECONDARY_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

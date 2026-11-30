@@ -1,0 +1,13 @@
+title = "code-factory gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Tightly scoped test fixtures containing obvious synthetic placeholders only"
+paths = [
+  '''^tests/test_hooks\.py$''',
+]
+regexes = [
+  '''EXAMPLE_FAKE_TOKEN_[A-Z0-9]+''',
+]

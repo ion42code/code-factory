@@ -1,0 +1,292 @@
+name: Reusable AI Code Review (Read-Only BASE_SHA)
+
+on:
+  workflow_call:
+    inputs:
+      factory_repo:
+        description: "owner/repo hosting code-factory"
+        type: string
+        required: true
+      factory_ref:
+        description: "Pinned tag or SHA of code-factory"
+        type: string
+        default: "v1"
+      runs_on:
+        description: "Runner label"
+        type: string
+        default: "ubuntu-24.04"
+      primary_provider:
+        description: "Primary reviewer provider (anthropic|openai|gemini|dry-run)"
+        type: string
+        default: "anthropic"
+      primary_model:
+        description: "Primary reviewer model identifier"
+        type: string
+        default: "claude-opus-4-1"
+      secondary_provider:
+        description: "Secondary reviewer provider (anthropic|openai|gemini|dry-run)"
+        type: string
+        default: "anthropic"
+      secondary_model:
+        description: "Secondary reviewer model identifier"
+        type: string
+        default: "claude-sonnet-4-5"
+      timeout_seconds:
+        description: "Per-review timeout in seconds (default 15m)"
+        type: number
+        default: 900
+    secrets:
+      PRIMARY_API_KEY:
+        required: false
+      SECONDARY_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check-pure-revert:
+    name: Check Pure Revert Bypass
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 5
+    outputs:
+      is_pure_revert: ${{ steps.revert.outputs.is_pure_revert }}
+    steps:
+      - name: Hard-fail env secret guard
+        run: |
+          for var in $(compgen -e); do
+            case "$var" in
+              *KEY*|*TOKEN*|*SECRET*|*PASSWORD*|*CREDENTIAL*)
+                echo "ERROR: Unexpected secret variable leaked into job env: $var" >&2
+                exit 1
+                ;;
+            esac
+          done
+
+      - name: Checkout trusted BASE_SHA only
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 60
+          persist-credentials: false
+
+      - name: Checkout code-factory
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.factory_repo }}
+          ref: ${{ inputs.factory_ref }}
+          path: _factory
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch PR head object (no checkout) and verify pure revert
+        id: revert
+        env:
+          GIT_CONFIG_GLOBAL: ${{ runner.temp }}/gitconfig-global
+          GIT_CONFIG_NOSYSTEM: "1"
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          touch "$GIT_CONFIG_GLOBAL"
+          git fetch --no-tags --depth=2 origin "refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-head"
+          if PYTHONPATH=_factory python3 -m factory_cli.pure_revert \
+            --repo . \
+            --base-ref "$BASE_SHA" \
+            --head-ref refs/remotes/origin/pr-head; then
+            echo "is_pure_revert=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_pure_revert=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  review-primary:
+    name: AI review (Primary)
+    needs: check-pure-revert
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 20
+    steps:
+      - name: Hard-fail env secret guard
+        run: |
+          for var in $(compgen -e); do
+            case "$var" in
+              *KEY*|*TOKEN*|*SECRET*|*PASSWORD*|*CREDENTIAL*)
+                echo "ERROR: Unexpected secret variable leaked into job env: $var" >&2
+                exit 1
+                ;;
+            esac
+          done
+
+      - name: Skip for cryptographically verified pure revert
+        if: needs.check-pure-revert.outputs.is_pure_revert == 'true'
+        run: echo "Verified pure revert of prior main tree; AI review bypass approved."
+
+      - name: Checkout trusted BASE_SHA only
+        if: needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Checkout code-factory
+        if: needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.factory_repo }}
+          ref: ${{ inputs.factory_ref }}
+          path: _factory
+          persist-credentials: false
+
+      - name: Set up Python
+        if: needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate read-only PR diff without checking out PR code
+        if: needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        env:
+          GIT_CONFIG_GLOBAL: ${{ runner.temp }}/gitconfig-global
+          GIT_CONFIG_NOSYSTEM: "1"
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          touch "$GIT_CONFIG_GLOBAL"
+          git fetch --no-tags --depth=2 origin "refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-head"
+          git diff "${BASE_SHA}..refs/remotes/origin/pr-head" > "$RUNNER_TEMP/pr.diff"
+
+      - name: Execute primary AI review
+        if: needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        id: run_review
+        env:
+          GIT_CONFIG_GLOBAL: ${{ runner.temp }}/gitconfig-global
+          GIT_CONFIG_NOSYSTEM: "1"
+          PROVIDER: ${{ inputs.primary_provider }}
+          MODEL: ${{ inputs.primary_model }}
+          TIMEOUT_SEC: ${{ inputs.timeout_seconds }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          ANTHROPIC_API_KEY: ${{ inputs.primary_provider == 'anthropic' && secrets.PRIMARY_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ inputs.primary_provider == 'openai' && secrets.PRIMARY_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ inputs.primary_provider == 'gemini' && secrets.PRIMARY_API_KEY || '' }}
+        run: |
+          PYTHONPATH=_factory python3 -m factory_cli.ai_review.runner \
+            --provider "$PROVIDER" \
+            --model "$MODEL" \
+            --role primary \
+            --base-repo . \
+            --diff-file "$RUNNER_TEMP/pr.diff" \
+            --pr-number "$PR_NUMBER" \
+            --pr-title "$PR_TITLE" \
+            --timeout "$TIMEOUT_SEC" \
+            --max-retries 1 \
+            --output-markdown "$RUNNER_TEMP/primary-review.md" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Post primary review comment
+        if: always() && needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -f "$RUNNER_TEMP/primary-review.md" ]; then
+            gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/primary-review.md"
+          fi
+
+  review-secondary:
+    name: AI review (Secondary)
+    needs: check-pure-revert
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 20
+    steps:
+      - name: Hard-fail env secret guard
+        run: |
+          for var in $(compgen -e); do
+            case "$var" in
+              *KEY*|*TOKEN*|*SECRET*|*PASSWORD*|*CREDENTIAL*)
+                echo "ERROR: Unexpected secret variable leaked into job env: $var" >&2
+                exit 1
+                ;;
+            esac
+          done
+
+      - name: Skip for cryptographically verified pure revert
+        if: needs.check-pure-revert.outputs.is_pure_revert == 'true'
+        run: echo "Verified pure revert of prior main tree; AI review bypass approved."
+
+      - name: Checkout trusted BASE_SHA only
+        if: needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Checkout code-factory
+        if: needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.factory_repo }}
+          ref: ${{ inputs.factory_ref }}
+          path: _factory
+          persist-credentials: false
+
+      - name: Set up Python
+        if: needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate read-only PR diff without checking out PR code
+        if: needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        env:
+          GIT_CONFIG_GLOBAL: ${{ runner.temp }}/gitconfig-global
+          GIT_CONFIG_NOSYSTEM: "1"
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          touch "$GIT_CONFIG_GLOBAL"
+          git fetch --no-tags --depth=2 origin "refs/pull/${PR_NUMBER}/head:refs/remotes/origin/pr-head"
+          git diff "${BASE_SHA}..refs/remotes/origin/pr-head" > "$RUNNER_TEMP/pr.diff"
+
+      - name: Execute secondary AI review
+        if: needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        id: run_review
+        env:
+          GIT_CONFIG_GLOBAL: ${{ runner.temp }}/gitconfig-global
+          GIT_CONFIG_NOSYSTEM: "1"
+          PROVIDER: ${{ inputs.secondary_provider }}
+          MODEL: ${{ inputs.secondary_model }}
+          TIMEOUT_SEC: ${{ inputs.timeout_seconds }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          ANTHROPIC_API_KEY: ${{ inputs.secondary_provider == 'anthropic' && secrets.SECONDARY_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ inputs.secondary_provider == 'openai' && secrets.SECONDARY_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ inputs.secondary_provider == 'gemini' && secrets.SECONDARY_API_KEY || '' }}
+        run: |
+          PYTHONPATH=_factory python3 -m factory_cli.ai_review.runner \
+            --provider "$PROVIDER" \
+            --model "$MODEL" \
+            --role secondary \
+            --base-repo . \
+            --diff-file "$RUNNER_TEMP/pr.diff" \
+            --pr-number "$PR_NUMBER" \
+            --pr-title "$PR_TITLE" \
+            --timeout "$TIMEOUT_SEC" \
+            --max-retries 1 \
+            --output-markdown "$RUNNER_TEMP/secondary-review.md" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Post secondary review comment
+        if: always() && needs.check-pure-revert.outputs.is_pure_revert != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -f "$RUNNER_TEMP/secondary-review.md" ]; then
+            gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/secondary-review.md"
+          fi

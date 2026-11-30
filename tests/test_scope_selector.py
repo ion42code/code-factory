@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from factory_cli.scope_selector import select_scope
+
+
+class TestScopeSelector(unittest.TestCase):
+    def _build_layout(self, root: Path) -> Path:
+        (root / "modules" / "billing").mkdir(parents=True)
+        (root / "modules" / "billing" / "invoice.py").write_text("pass\n", encoding="utf-8")
+        (root / "modules" / "orders").mkdir(parents=True)
+        (root / "modules" / "orders" / "cart.py").write_text("pass\n", encoding="utf-8")
+        (root / "tests" / "billing").mkdir(parents=True)
+        (root / "tests" / "billing" / "test_invoice.py").write_text("pass\n", encoding="utf-8")
+        (root / "tests" / "test_orders.py").write_text("pass\n", encoding="utf-8")
+        return root
+
+    def test_single_module_scoped_selection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._build_layout(Path(tmp))
+            sel = select_scope(
+                ["modules/billing/invoice.py", "tests/billing/test_invoice.py"],
+                root,
+                module_root="modules",
+            )
+            self.assertFalse(sel.run_full_suite)
+            self.assertEqual(sel.changed_modules, ["billing"])
+            self.assertIn("tests/billing", sel.selected_tests)
+            self.assertEqual(sel.changed_test_files, ["tests/billing/test_invoice.py"])
+
+    def test_shared_or_workflow_change_forces_full_suite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._build_layout(Path(tmp))
+            sel = select_scope(["shared/contracts.py"], root, module_root="modules")
+            self.assertTrue(sel.run_full_suite)
+            self.assertEqual(sel.selected_tests, ["tests"])
+
+            sel2 = select_scope([".github/workflows/ci.yml"], root, module_root="modules")
+            self.assertTrue(sel2.run_full_suite)
+
+    def test_docs_only_skips_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._build_layout(Path(tmp))
+            sel = select_scope(["docs/DECISIONS.md", "README.md"], root, module_root="modules")
+            self.assertFalse(sel.run_full_suite)
+            self.assertEqual(sel.selected_tests, [])
+
+    def test_unmapped_code_file_falls_back_to_full_suite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._build_layout(Path(tmp))
+            (root / "modules" / "orphan").mkdir(parents=True)
+            (root / "modules" / "orphan" / "logic.py").write_text("pass\n", encoding="utf-8")
+            sel = select_scope(["modules/orphan/logic.py"], root, module_root="modules")
+            self.assertTrue(sel.run_full_suite)
+
+
+if __name__ == "__main__":
+    unittest.main()

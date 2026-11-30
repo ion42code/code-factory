@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 7 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: __FACTORY_REPO__/.github/workflows/reusable-ci.yml@__FACTORY_REF__
+    with:
+      factory_repo: "__FACTORY_REPO__"
+      factory_ref: "__FACTORY_REF__"
+      python_version: "3.12"
+      shards: 1
+      force_full_suite: ${{ github.event_name != 'pull_request' }}
+      install_command: "python3 -m pip install -e .[dev]"
+      gates_command: "python3 gates/imports.py && python3 gates/lint.py && python3 gates/feature_map.py"

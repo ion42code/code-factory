@@ -1,0 +1,62 @@
+# Isolated Lima (vz) VM definition for Phase 4 self-hosted CI & AI-review runners.
+# Security model:
+#   - hostLoopback: false (blocks VM/containers from host 127.0.0.1 services)
+#   - Zero host directory mounts (single empty read-only directory only)
+#   - DOCKER-USER firewall drops RFC1918, link-local, loopback, multicast, and Tailscale CGNAT
+
+vmType: "vz"
+os: "Linux"
+cpus: 12
+memory: "32GiB"
+disk: "120GiB"
+
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: "aarch64"
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img"
+    arch: "x86_64"
+
+# Zero host filesystem access: mount ONLY an empty read-only placeholder directory.
+mounts:
+  - location: "/tmp/code-factory-empty-ro"
+    mountPoint: "/mnt/empty-ro"
+    writable: false
+
+hostResolver:
+  enabled: true
+  hosts: {}
+
+portForwards:
+  - guestIP: "0.0.0.0"
+    ignore: true
+
+networkOpts:
+  hostLoopback: false
+
+provision:
+  - mode: system
+    script: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y ca-certificates curl docker.io docker-compose-v2 iptables iptables-persistent python3
+
+      systemctl enable --now docker
+
+      # Ensure DOCKER-USER chain drops private/internal egress from runner containers
+      iptables -N DOCKER-USER 2>/dev/null || true
+      iptables -F DOCKER-USER
+      iptables -A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+      for cidr in \
+        10.0.0.0/8 \
+        172.16.0.0/12 \
+        192.168.0.0/16 \
+        169.254.0.0/16 \
+        100.64.0.0/10 \
+        127.0.0.0/8 \
+        224.0.0.0/4; do
+        iptables -A DOCKER-USER -d "${cidr}" -j DROP
+      done
+      iptables -A DOCKER-USER -j RETURN
+      netfilter-persistent save || true

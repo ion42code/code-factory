@@ -1,0 +1,10 @@
+title = "product gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Tightly scoped allowlist only — never add blanket ignores"
+regexes = [
+  '''EXAMPLE_FAKE_TOKEN_[A-Z0-9]+''',
+]

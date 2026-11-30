@@ -1,0 +1,118 @@
+name: Reusable Auto-Revert Red Main
+
+on:
+  workflow_call:
+    inputs:
+      factory_repo:
+        description: "owner/repo hosting code-factory"
+        type: string
+        required: true
+      factory_ref:
+        description: "Pinned tag or SHA of code-factory"
+        type: string
+        default: "v1"
+      failed_run_id:
+        description: "Workflow run ID that failed on main"
+        type: string
+        required: true
+      failed_run_attempt:
+        description: "Run attempt number (1 triggers rerun; >=2 opens revert PR)"
+        type: number
+        default: 1
+      bad_sha:
+        description: "Commit SHA on main to revert if still red"
+        type: string
+        required: true
+      base_branch:
+        description: "Default branch name"
+        type: string
+        default: "main"
+      runs_on:
+        description: "Runner label"
+        type: string
+        default: "ubuntu-24.04"
+    secrets:
+      AUTO_REVERT_TOKEN:
+        description: "Token with contents:write and pull-requests:write for auto-revert PRs"
+        required: false
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-revert:
+    name: Retry Once or Open Verified Revert PR
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 15
+    steps:
+      - name: Re-run failed workflow once to rule out transient flake
+        if: inputs.failed_run_attempt == 1
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_REVERT_TOKEN || secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.failed_run_id }}
+        run: |
+          echo "First failure on main (attempt 1). Re-running failed jobs once..."
+          gh run rerun "$RUN_ID" --failed
+
+      - name: Checkout main for verified pure revert
+        if: inputs.failed_run_attempt >= 2
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base_branch }}
+          fetch-depth: 50
+          persist-credentials: false
+
+      - name: Checkout code-factory
+        if: inputs.failed_run_attempt >= 2
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.factory_repo }}
+          ref: ${{ inputs.factory_ref }}
+          path: _factory
+          persist-credentials: false
+
+      - name: Set up Python
+        if: inputs.failed_run_attempt >= 2
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Create, cryptographically verify, and open revert PR with auto-merge
+        if: inputs.failed_run_attempt >= 2
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_REVERT_TOKEN || secrets.GITHUB_TOKEN }}
+          GIT_CONFIG_GLOBAL: ${{ runner.temp }}/gitconfig-global
+          GIT_CONFIG_NOSYSTEM: "1"
+          BAD_SHA: ${{ inputs.bad_sha }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+          RUN_ID: ${{ inputs.failed_run_id }}
+        run: |
+          touch "$GIT_CONFIG_GLOBAL"
+          git config --global user.name "code-factory-bot"
+          git config --global user.email "code-factory-bot@users.noreply.github.com"
+
+          SHORT_SHA="${BAD_SHA:0:8}"
+          BRANCH="revert/${SHORT_SHA}"
+          BASE_SHA="$(git rev-parse HEAD)"
+
+          git checkout -b "$BRANCH"
+          git revert --no-edit "$BAD_SHA"
+
+          # Prove via tree hash before pushing that this is a genuine pure revert
+          PYTHONPATH=_factory python3 -m factory_cli.pure_revert \
+            --repo . \
+            --base-ref "$BASE_SHA" \
+            --head-ref HEAD
+
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            push origin "HEAD:${BRANCH}"
+
+          PR_URL="$(gh pr create \
+            --base "$BASE_BRANCH" \
+            --head "$BRANCH" \
+            --title "Revert ${SHORT_SHA} (auto-revert red ${BASE_BRANCH})" \
+            --body "Automated revert of ${BAD_SHA} after failed CI run ${RUN_ID} remained red on retry.")"
+
+          gh pr merge "$PR_URL" --auto --squash

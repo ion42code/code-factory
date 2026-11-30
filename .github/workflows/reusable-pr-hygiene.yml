@@ -1,0 +1,134 @@
+name: Reusable PR Hygiene & Secret Scan
+
+on:
+  workflow_call:
+    inputs:
+      factory_repo:
+        description: "owner/repo hosting code-factory"
+        type: string
+        required: true
+      factory_ref:
+        description: "Pinned tag or SHA of code-factory"
+        type: string
+        default: "v1"
+      runs_on:
+        description: "Runner label"
+        type: string
+        default: "ubuntu-24.04"
+      warn_lines:
+        description: "Soft warning threshold for PR diff lines"
+        type: number
+        default: 300
+      module_root:
+        description: "Optional module root subdirectory (e.g. src)"
+        type: string
+        default: ""
+      allow_multi_module:
+        description: "Disable one-module-per-PR gate when true"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  hygiene:
+    name: Pre-commit hygiene & gates
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout product repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout code-factory
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.factory_repo }}
+          ref: ${{ inputs.factory_ref }}
+          path: _factory
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check control-plane doc caps
+        run: PYTHONPATH=_factory python3 -m factory_cli.check_rulebook --repo .
+
+      - name: Audit workflow security
+        run: PYTHONPATH=_factory python3 -m factory_cli.check_workflow_security --repo .
+
+      - name: Check PR issue link, size, and single-module scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          WARN_LINES: ${{ inputs.warn_lines }}
+          MODULE_ROOT: ${{ inputs.module_root }}
+          ALLOW_MULTI: ${{ inputs.allow_multi_module }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
+          EXTRA_ARGS=()
+          if [ -n "$MODULE_ROOT" ]; then
+            EXTRA_ARGS+=(--module-root "$MODULE_ROOT")
+          fi
+          if [ "$ALLOW_MULTI" = "true" ]; then
+            EXTRA_ARGS+=(--allow-multi-module)
+          fi
+          if PYTHONPATH=_factory python3 -m factory_cli.pure_revert --repo . --base-ref "$BASE_SHA" --head-ref HEAD >/dev/null 2>&1; then
+            EXTRA_ARGS+=(--skip-issue-check --allow-multi-module)
+          fi
+          PYTHONPATH=_factory python3 -m factory_cli.check_pr_hygiene \
+            --repo . \
+            --base-ref "$BASE_SHA" \
+            --head-ref HEAD \
+            --pr-body-file "$RUNNER_TEMP/pr-body.txt" \
+            --warn-lines "$WARN_LINES" \
+            "${EXTRA_ARGS[@]}"
+
+      - name: Check bugfix PR carries regression test
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BRANCH: ${{ github.head_ref }}
+        run: |
+          PYTHONPATH=_factory python3 -m factory_cli.check_fix_has_test \
+            --repo . \
+            --base-ref "$BASE_SHA" \
+            --head-ref HEAD \
+            --title "$PR_TITLE" \
+            --branch "$PR_BRANCH"
+
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout product repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Overlay main .gitleaks.toml on PRs
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "${BASE_SHA}:.gitleaks.toml" 2>/dev/null; then
+            git show "${BASE_SHA}:.gitleaks.toml" > .gitleaks.toml
+          fi
+
+      - name: Run gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          args: >-
+            ${{ github.event_name == 'pull_request' && format('detect --source=. --log-opts={0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || 'detect --source=. --ignore-gitleaks-allow' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

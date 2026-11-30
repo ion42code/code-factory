@@ -1,0 +1,20 @@
+name: PR Hygiene & Secret Scan
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  hygiene:
+    uses: __FACTORY_REPO__/.github/workflows/reusable-pr-hygiene.yml@__FACTORY_REF__
+    with:
+      factory_repo: "__FACTORY_REPO__"
+      factory_ref: "__FACTORY_REF__"
+      warn_lines: 300
+      module_root: "modules"

@@ -1,0 +1,204 @@
+name: Reusable CI (Judging Overlay + Scoped Tests)
+
+on:
+  workflow_call:
+    inputs:
+      factory_repo:
+        description: "owner/repo hosting code-factory"
+        type: string
+        required: true
+      factory_ref:
+        description: "Pinned tag or SHA of code-factory"
+        type: string
+        default: "v1"
+      python_version:
+        description: "Python version to install"
+        type: string
+        default: "3.12"
+      runs_on:
+        description: "Runner label"
+        type: string
+        default: "ubuntu-24.04"
+      shards:
+        description: "Number of pytest-split shards for full runs"
+        type: number
+        default: 1
+      force_full_suite:
+        description: "Force full test suite even on PRs"
+        type: boolean
+        default: false
+      install_command:
+        description: "Command to install project dependencies"
+        type: string
+        default: "python3 -m pip install -e .[dev]"
+      gates_command:
+        description: "Optional product-specific deterministic gates command"
+        type: string
+        default: ""
+      durations_path:
+        description: "Path to pytest-split durations JSON"
+        type: string
+        default: "test_durations.json"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Scope & Shard Plan
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 10
+    outputs:
+      run_full_suite: ${{ steps.scope.outputs.run_full_suite }}
+      selected_tests: ${{ steps.scope.outputs.selected_tests }}
+      changed_test_files: ${{ steps.scope.outputs.changed_test_files }}
+      shard_matrix: ${{ steps.matrix.outputs.shard_matrix }}
+    steps:
+      - name: Checkout product repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout code-factory
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.factory_repo }}
+          ref: ${{ inputs.factory_ref }}
+          path: _factory
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Select test scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          FORCE_FULL: ${{ inputs.force_full_suite }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ] || [ "$FORCE_FULL" = "true" ]; then
+            echo "run_full_suite=true" >> "$GITHUB_OUTPUT"
+            echo "selected_tests=tests" >> "$GITHUB_OUTPUT"
+            echo "changed_test_files=" >> "$GITHUB_OUTPUT"
+          else
+            PYTHONPATH=_factory python3 -m factory_cli.scope_selector \
+              --repo . \
+              --base-ref "$BASE_SHA" \
+              --head-ref HEAD \
+              --github-output "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compute shard matrix
+        id: matrix
+        env:
+          SHARDS: ${{ inputs.shards }}
+          RUN_FULL: ${{ steps.scope.outputs.run_full_suite }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          shards = int(os.environ.get("SHARDS", "1") or "1")
+          run_full = os.environ.get("RUN_FULL") == "true"
+          count = max(1, shards) if run_full else 1
+          print("shard_matrix=" + json.dumps(list(range(1, count + 1))))
+          PY
+
+  tests:
+    name: Tests
+    needs: plan
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.plan.outputs.shard_matrix) }}
+    steps:
+      - name: Checkout product repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout code-factory
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.factory_repo }}
+          ref: ${{ inputs.factory_ref }}
+          path: _factory
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version }}
+
+      - name: Apply base-branch judging overlay (PR only)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          PYTHONPATH=_factory python3 -m factory_cli.judging_overlay apply \
+            --repo . \
+            --base-ref "$BASE_SHA" \
+            --manifest "$RUNNER_TEMP/judging-manifest.json"
+
+      - name: Install dependencies
+        env:
+          INSTALL_CMD: ${{ inputs.install_command }}
+        run: |
+          bash -euo pipefail -c "$INSTALL_CMD"
+
+      - name: Verify judging overlay integrity before gates & tests
+        if: github.event_name == 'pull_request'
+        run: |
+          PYTHONPATH=_factory python3 -m factory_cli.judging_overlay verify \
+            --repo . \
+            --manifest "$RUNNER_TEMP/judging-manifest.json"
+
+      - name: Run product deterministic gates (shard 1 only)
+        if: matrix.shard == 1 && inputs.gates_command != ''
+        env:
+          GATES_CMD: ${{ inputs.gates_command }}
+        run: |
+          bash -euo pipefail -c "$GATES_CMD"
+
+      - name: Run new/changed PR tests with zero retries (shard 1 only)
+        if: github.event_name == 'pull_request' && matrix.shard == 1 && needs.plan.outputs.changed_test_files != ''
+        env:
+          CHANGED_TESTS: ${{ needs.plan.outputs.changed_test_files }}
+        run: |
+          pytest --reruns 0 -ra $CHANGED_TESTS
+
+      - name: Run test suite
+        env:
+          RUN_FULL: ${{ needs.plan.outputs.run_full_suite }}
+          SELECTED_TESTS: ${{ needs.plan.outputs.selected_tests }}
+          SHARD: ${{ matrix.shard }}
+          TOTAL_SHARDS: ${{ inputs.shards }}
+          DURATIONS_PATH: ${{ inputs.durations_path }}
+        run: |
+          if [ -z "$SELECTED_TESTS" ]; then
+            echo "No tests affected by this PR."
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/junit"
+          PYTEST_ARGS=(--reruns 1 --junitxml="$RUNNER_TEMP/junit/results-shard-${SHARD}.xml")
+          if [ "$RUN_FULL" = "true" ] && [ "$TOTAL_SHARDS" -gt 1 ]; then
+            PYTEST_ARGS+=(--splits "$TOTAL_SHARDS" --group "$SHARD")
+            if [ -f "$DURATIONS_PATH" ]; then
+              PYTEST_ARGS+=(--durations-path "$DURATIONS_PATH")
+            fi
+          fi
+          pytest "${PYTEST_ARGS[@]}" $SELECTED_TESTS
+
+      - name: Upload JUnit XML for flake tracking
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/junit/*.xml
+          if-no-files-found: ignore
+          retention-days: 7

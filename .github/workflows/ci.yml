@@ -1,0 +1,48 @@
+name: code-factory CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Self-Verify & Unit Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify control-plane doc caps
+        run: python3 -m factory_cli.check_rulebook --require-all
+
+      - name: Audit workflow security
+        run: python3 -m factory_cli.check_workflow_security
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          args: >-
+            ${{ github.event_name == 'pull_request' && format('detect --source=. --log-opts={0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || 'detect --source=. --ignore-gitleaks-allow' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

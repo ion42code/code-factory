@@ -1,0 +1,35 @@
+# Ephemeral hardened container specification for CI and AI review slots.
+# Security invariants:
+#   - cap_drop: [ALL], no-new-privileges
+#   - read_only root filesystem (writable tmpfs only)
+#   - Zero host mounts, zero Docker socket mounts, zero published ports
+#   - mem_limit == memswap_limit (swap strictly disabled)
+#   - Non-root 'runner' user
+
+services:
+  runner:
+    image: code-factory-runner:latest
+    user: "10001:10001"
+    read_only: true
+    init: true
+    restart: "no"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: 2.0
+    mem_limit: 4g
+    memswap_limit: 4g
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1g
+      - /work:rw,nosuid,size=4g
+      - /home/runner:rw,nosuid,size=512m
+    environment:
+      RUNNER_NAME: "${RUNNER_NAME}"
+      RUNNER_URL: "${RUNNER_URL}"
+      RUNNER_TOKEN: "${RUNNER_TOKEN}"
+      RUNNER_LABELS: "${RUNNER_LABELS:-self-hosted,linux,factory-isolated}"
+      RUNNER_EPHEMERAL: "1"
+      GIT_CONFIG_NOSYSTEM: "1"
+      GIT_CONFIG_GLOBAL: "/tmp/gitconfig-global"

@@ -1,0 +1,28 @@
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.4
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+  - repo: local
+    hooks:
+      - id: module-imports-gate
+        name: Enforce module import boundaries
+        entry: python3 gates/imports.py
+        language: system
+        pass_filenames: false
+      - id: domain-ast-lint
+        name: Run domain AST lint rules
+        entry: python3 gates/lint.py
+        language: system
+        pass_filenames: false
+      - id: feature-map-sync
+        name: Verify docs/FEATURE_MAP.md matches source
+        entry: python3 gates/feature_map.py
+        language: system
+        pass_filenames: false

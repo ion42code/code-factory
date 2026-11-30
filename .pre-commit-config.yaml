@@ -1,0 +1,23 @@
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.4
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+  - repo: local
+    hooks:
+      - id: check-rulebook
+        name: Check 4-spot control plane limits
+        entry: python3 -m factory_cli.check_rulebook
+        language: system
+        pass_filenames: false
+      - id: check-workflow-security
+        name: Audit GitHub Actions workflow security
+        entry: python3 -m factory_cli.check_workflow_security
+        language: system
+        pass_filenames: false

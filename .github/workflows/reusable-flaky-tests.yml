@@ -1,0 +1,120 @@
+name: Reusable Flaky Test Ledger & Auto-Issue
+
+on:
+  workflow_call:
+    inputs:
+      factory_repo:
+        description: "owner/repo hosting code-factory"
+        type: string
+        required: true
+      factory_ref:
+        description: "Pinned tag or SHA of code-factory"
+        type: string
+        default: "v1"
+      runs_on:
+        description: "Runner label"
+        type: string
+        default: "ubuntu-24.04"
+      ledger_path:
+        description: "Path to flake ledger JSON in workspace or cache"
+        type: string
+        default: ".factory-cache/flake_ledger.json"
+      window_days:
+        description: "Rolling window in days"
+        type: number
+        default: 14
+      threshold:
+        description: "Flakes within window required to file an issue"
+        type: number
+        default: 2
+      source_run_id:
+        description: "Optional workflow run ID to download JUnit artifacts from"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+jobs:
+  flaky-report:
+    name: Track Flaky Tests (2 in 14d -> Issue)
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code-factory
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.factory_repo }}
+          ref: ${{ inputs.factory_ref }}
+          path: _factory
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore flake ledger cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ inputs.ledger_path }}
+          key: flake-ledger-${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            flake-ledger-${{ github.ref_name }}-
+
+      - name: Download JUnit XML artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          if [ -n "$SOURCE_RUN" ]; then
+            gh run download "$SOURCE_RUN" --pattern "junit-shard-*" --dir "$RUNNER_TEMP/junit" || true
+          fi
+
+      - name: Analyze JUnit XML and update flake ledger
+        id: analyze
+        env:
+          LEDGER_PATH: ${{ inputs.ledger_path }}
+          WINDOW_DAYS: ${{ inputs.window_days }}
+          THRESHOLD: ${{ inputs.threshold }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          shopt -s globstar nullglob
+          XMLS=("$RUNNER_TEMP/junit"/**/*.xml)
+          if [ "${#XMLS[@]}" -eq 0 ]; then
+            echo "No JUnit XML files found."
+            echo "has_offenders=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ARGS=()
+          for f in "${XMLS[@]}"; do
+            ARGS+=(--junit "$f")
+          done
+          PYTHONPATH=_factory python3 -m factory_cli.flaky_report \
+            "${ARGS[@]}" \
+            --ledger "$LEDGER_PATH" \
+            --commit-sha "$COMMIT_SHA" \
+            --run-url "$RUN_URL" \
+            --window-days "$WINDOW_DAYS" \
+            --threshold "$THRESHOLD" \
+            --issue-body-out "$RUNNER_TEMP/flake-issue.md" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Open or comment on flaky test tracking issue
+        if: steps.analyze.outputs.has_offenders == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          EXISTING="$(gh issue list --label flaky-test --state open --json number --jq '.[0].number')"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body-file "$RUNNER_TEMP/flake-issue.md"
+          else
+            gh issue create \
+              --title "Flaky tests exceeded 14-day threshold" \
+              --label flaky-test \
+              --body-file "$RUNNER_TEMP/flake-issue.md"
+          fi

@@ -1,0 +1,26 @@
+name: Auto-Revert Red Main
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-revert:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    uses: __FACTORY_REPO__/.github/workflows/reusable-auto-revert.yml@__FACTORY_REF__
+    with:
+      factory_repo: "__FACTORY_REPO__"
+      factory_ref: "__FACTORY_REF__"
+      failed_run_id: "${{ github.event.workflow_run.id }}"
+      failed_run_attempt: ${{ github.event.workflow_run.run_attempt }}
+      bad_sha: "${{ github.event.workflow_run.head_sha }}"
+      base_branch: "main"
+    secrets:
+      AUTO_REVERT_TOKEN: ${{ secrets.AUTO_REVERT_TOKEN }}
