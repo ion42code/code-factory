@@ -36,6 +36,15 @@ PROVIDER_ALLOWED_ENV: dict[str, tuple[str, ...]] = {
     "dry-run": (),
 }
 
+# Built-in GitHub Actions runner plumbing variables injected automatically by GitHub.
+GITHUB_RUNNER_BUILTIN_ENV: frozenset[str] = frozenset(
+    {
+        "ACTIONS_RUNTIME_TOKEN",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+        "ACTIONS_ID_TOKEN_REQUEST_URL",
+    }
+)
+
 
 @dataclass(frozen=True)
 class ParsedReview:
@@ -48,10 +57,14 @@ class ParsedReview:
 def check_env_secret_leak(
     env: Mapping[str, str] | None = None,
     allowed_keys: Sequence[str] = (),
+    *,
+    allow_github_runner_builtins: bool = True,
 ) -> list[str]:
     """Return sorted secret-like env var names that are NOT in ``allowed_keys``."""
     target = env if env is not None else os.environ
     allowed_set = set(allowed_keys)
+    if allow_github_runner_builtins:
+        allowed_set |= GITHUB_RUNNER_BUILTIN_ENV
     leaked = [
         name
         for name, val in target.items()

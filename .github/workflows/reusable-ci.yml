@@ -68,12 +68,17 @@ jobs:
           path: _factory
           persist-credentials: false
 
+      - name: Relocate code-factory outside workspace
+        run: |
+          rm -rf "$RUNNER_TEMP/_factory"
+          mv _factory "$RUNNER_TEMP/_factory"
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: ${{ inputs.python_version }}
 
-      - name: Select test scope
+      - name: Select test scope (config read from BASE_SHA)
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -85,10 +90,11 @@ jobs:
             echo "selected_tests=tests" >> "$GITHUB_OUTPUT"
             echo "changed_test_files=" >> "$GITHUB_OUTPUT"
           else
-            PYTHONPATH=_factory python3 -m factory_cli.scope_selector \
+            PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.scope_selector \
               --repo . \
               --base-ref "$BASE_SHA" \
               --head-ref HEAD \
+              --config-ref "$BASE_SHA" \
               --github-output "$GITHUB_OUTPUT"
           fi
 
@@ -106,8 +112,8 @@ jobs:
           print("shard_matrix=" + json.dumps(list(range(1, count + 1))))
           PY
 
-  tests:
-    name: Tests
+  test-shard:
+    name: Test shard (${{ matrix.shard }})
     needs: plan
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 30
@@ -130,6 +136,11 @@ jobs:
           path: _factory
           persist-credentials: false
 
+      - name: Relocate code-factory outside workspace
+        run: |
+          rm -rf "$RUNNER_TEMP/_factory"
+          mv _factory "$RUNNER_TEMP/_factory"
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -140,7 +151,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          PYTHONPATH=_factory python3 -m factory_cli.judging_overlay apply \
+          PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.judging_overlay apply \
             --repo . \
             --base-ref "$BASE_SHA" \
             --manifest "$RUNNER_TEMP/judging-manifest.json"
@@ -154,7 +165,7 @@ jobs:
       - name: Verify judging overlay integrity before gates & tests
         if: github.event_name == 'pull_request'
         run: |
-          PYTHONPATH=_factory python3 -m factory_cli.judging_overlay verify \
+          PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.judging_overlay verify \
             --repo . \
             --manifest "$RUNNER_TEMP/judging-manifest.json"
 
@@ -202,3 +213,21 @@ jobs:
           path: ${{ runner.temp }}/junit/*.xml
           if-no-files-found: ignore
           retention-days: 7
+
+  tests:
+    name: Tests
+    if: always()
+    needs: [plan, test-shard]
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 5
+    steps:
+      - name: Verify all test shards succeeded
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          SHARDS_RESULT: ${{ needs.test-shard.result }}
+        run: |
+          if [ "$PLAN_RESULT" != "success" ] || [ "$SHARDS_RESULT" != "success" ]; then
+            echo "ERROR: Tests gate failed (plan=${PLAN_RESULT}, test-shard=${SHARDS_RESULT})." >&2
+            exit 1
+          fi
+          echo "All test shards passed."

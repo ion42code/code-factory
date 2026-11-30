@@ -52,16 +52,21 @@ jobs:
           path: _factory
           persist-credentials: false
 
+      - name: Relocate code-factory outside workspace
+        run: |
+          rm -rf "$RUNNER_TEMP/_factory"
+          mv _factory "$RUNNER_TEMP/_factory"
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Check control-plane doc caps
-        run: PYTHONPATH=_factory python3 -m factory_cli.check_rulebook --repo .
+        run: PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.check_rulebook --repo .
 
       - name: Audit workflow security
-        run: PYTHONPATH=_factory python3 -m factory_cli.check_workflow_security --repo .
+        run: PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.check_workflow_security --repo .
 
       - name: Check PR issue link, size, and single-module scope
         if: github.event_name == 'pull_request'
@@ -80,10 +85,10 @@ jobs:
           if [ "$ALLOW_MULTI" = "true" ]; then
             EXTRA_ARGS+=(--allow-multi-module)
           fi
-          if PYTHONPATH=_factory python3 -m factory_cli.pure_revert --repo . --base-ref "$BASE_SHA" --head-ref HEAD >/dev/null 2>&1; then
+          if PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.pure_revert --repo . --base-ref "$BASE_SHA" --head-ref HEAD >/dev/null 2>&1; then
             EXTRA_ARGS+=(--skip-issue-check --allow-multi-module)
           fi
-          PYTHONPATH=_factory python3 -m factory_cli.check_pr_hygiene \
+          PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.check_pr_hygiene \
             --repo . \
             --base-ref "$BASE_SHA" \
             --head-ref HEAD \
@@ -98,7 +103,7 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BRANCH: ${{ github.head_ref }}
         run: |
-          PYTHONPATH=_factory python3 -m factory_cli.check_fix_has_test \
+          PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.check_fix_has_test \
             --repo . \
             --base-ref "$BASE_SHA" \
             --head-ref HEAD \

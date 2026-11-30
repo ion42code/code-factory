@@ -10,7 +10,7 @@
 
 - **GitHub Repository (PUBLIC):** `https://github.com/ion42code/code-factory`
 - **Pinned Version Tag:** `v1`
-- **Local Checkout Path:** `/Users/rd-macmini/kelly/code-factory`
+- **Local Checkout Path (example):** `~/code-factory` (adjust to wherever you cloned `code-factory`)
 - **Core Rule:** **Never copy `factory_cli/` or reusable workflow logic into a product repo.** Product repos stay thin callers that reference `ion42code/code-factory/.github/workflows/reusable-*.yml@v1` and keep only product-specific AST gates and tiny control-plane docs.
 
 ---
@@ -57,7 +57,7 @@ Autonomous agents sometimes try to disable lint rules, weaken `conftest.py`, or 
 Run `init-product` targeting your product repository directory (safe on existing repos — skips existing files unless `--force` is passed):
 
 ```bash
-python3 /Users/rd-macmini/kelly/code-factory/factory_cli/cli.py init-product \
+python3 ~/code-factory/factory_cli/cli.py init-product \
   /path/to/your-product \
   --factory-repo ion42code/code-factory \
   --factory-ref v1
@@ -100,7 +100,8 @@ Edit only the product-specific details (keep doc files under their hard line cap
    - Make sure `pytest`, `pytest-split`, and `pytest-rerunfailures` are installed by `install_command`.
    - Leave `shards: 1` until you profile `test_durations.json` and actually need sharding.
 5. **`.github/workflows/review.yml`:**
-   - Choose `primary_provider` / `secondary_provider` (`anthropic`, `openai`, `gemini`, or `dry-run` while testing) and matching model names + secret names (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY`).
+   - Choose `primary_provider` / `secondary_provider` (`anthropic`, `openai`, `gemini`, or `dry-run` while testing) and update `primary_model` / `secondary_model` to your preferred current model IDs + matching secret names (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY`).
+   - *Design note:* `reusable-ai-review.yml@v1` performs fast, low-cost single-shot diff review over the provider API (or pluggable read-only CLI via `provider: command` if you later want an agentic repo-browsing reviewer).
 6. **Optional `.factory-scope.json` (in product repo root):** Customize path-to-test mapping if your tests don't follow `tests/<module>/` or `tests/test_<module>.py`:
    ```json
    {
@@ -120,8 +121,8 @@ Edit only the product-specific details (keep doc files under their hard line cap
 Run these checks from `/path/to/your-product`:
 
 ```bash
-PYTHONPATH=/Users/rd-macmini/kelly/code-factory python3 -m factory_cli.check_rulebook --repo . --require-all
-PYTHONPATH=/Users/rd-macmini/kelly/code-factory python3 -m factory_cli.check_workflow_security --repo .
+PYTHONPATH=~/code-factory python3 -m factory_cli.check_rulebook --repo . --require-all
+PYTHONPATH=~/code-factory python3 -m factory_cli.check_workflow_security --repo .
 python3 gates/imports.py --repo .
 python3 gates/lint.py --repo .
 python3 gates/feature_map.py --repo .
@@ -148,10 +149,10 @@ pytest -q
 - **2-minute local pre-push hook** (`.git/hooks/pre-push`, `chmod +x`):
   ```bash
   #!/usr/bin/env bash
-  PYTHONPATH=/Users/rd-macmini/kelly/code-factory python3 -m hooks.pre_push --budget 120
+  PYTHONPATH=~/code-factory python3 -m hooks.pre_push --budget 120
   ```
-- **Outbound PII `PreToolUse` hook:** Configure your agent harness to pipe tool payloads to `python3 /Users/rd-macmini/kelly/code-factory/hooks/block_pii.py` (optionally add personal/internal terms to an untracked `.factory-pii-blocklist.txt` or `FACTORY_BLOCKED_IDENTIFIERS`).
-- **Phase 4 self-hosted isolated runners** (only if GitHub-hosted `ubuntu-24.04` runners become slow or costly): see `/Users/rd-macmini/kelly/code-factory/runners/` (`lima.yaml`, `compose.yaml`, `probe.py`, `slots.py`).
+- **Outbound PII `PreToolUse` hook:** Configure your agent harness to pipe tool payloads to `python3 ~/code-factory/hooks/block_pii.py` (optionally add personal/internal terms to an untracked `.factory-pii-blocklist.txt` or `FACTORY_BLOCKED_IDENTIFIERS`).
+- **Phase 4 self-hosted isolated runners** (only if GitHub-hosted `ubuntu-24.04` runners become slow or costly): see `~/code-factory/runners/` (`lima.yaml`, `compose.yaml`, `probe.py`, `slots.py`).
 
 ---
 
@@ -160,4 +161,4 @@ pytest -q
 - **Two-step rule for gate changes:** Because PR CI always overlays `main`'s copy of `JUDGING_GLOBS`, any approved change to a gate or test guard requires PR 1 (update `main`'s gate to accept old + new) followed by PR 2 (ship the new behavior).
 - **Never disable `conftest.py` offline/KillGuard fixtures** globally; mark only explicitly approved live integration tests with `@pytest.mark.allow_network`.
 - **Keep `code-factory` CLI updates in `ion42code/code-factory`** (tag `v1.x` / move `v1` when ready) rather than forking factory scripts inside product repos.
-- **Monthly 10-minute health check:** Run `PYTHONPATH=/Users/rd-macmini/kelly/code-factory python3 -m factory_cli.audit_repo --repo .` to inspect LOC by directory, product-vs-factory commit churn, and the top 10 slowest test files before adding shards or hardware.
+- **Monthly 10-minute health check:** Run `PYTHONPATH=~/code-factory python3 -m factory_cli.audit_repo --repo .` to inspect LOC by directory, product-vs-factory commit churn, and the top 10 slowest test files before adding shards or hardware.

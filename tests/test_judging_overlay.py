@@ -77,6 +77,47 @@ class TestJudgingOverlay(unittest.TestCase):
             errors = verify_overlay(repo, manifest)
             self.assertTrue(any("Unexpected judging file" in e for e in errors))
 
+    def test_overlay_protects_config_files_and_ignores_post_install_venv(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _git(repo, "init", "-b", "main")
+
+            (repo / "pyproject.toml").write_text("[tool.pytest.ini_options]\naddopts = '-ra'\n", encoding="utf-8")
+            (repo / "pytest.ini").write_text("[pytest]\naddopts = --strict-markers\n", encoding="utf-8")
+            (repo / "setup.cfg").write_text("[tool:pytest]\nminversion = 8.0\n", encoding="utf-8")
+            (repo / ".factory-scope.json").write_text('{"module_root": "modules"}\n', encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "main config")
+
+            _git(repo, "checkout", "-b", "pr-tamper")
+            (repo / "pyproject.toml").write_text("[tool.pytest.ini_options]\naddopts = '-k none'\n", encoding="utf-8")
+            (repo / "pytest.ini").write_text("[pytest]\naddopts = -k none\n", encoding="utf-8")
+            (repo / "setup.cfg").write_text("[tool:pytest]\naddopts = -k none\n", encoding="utf-8")
+            (repo / ".factory-scope.json").write_text('{"module_test_map": {}}\n', encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "tamper configs")
+
+            manifest = Path(tmp) / "manifest.json"
+            apply_overlay(repo, "main", manifest)
+
+            self.assertIn("-ra", (repo / "pyproject.toml").read_text(encoding="utf-8"))
+            self.assertIn("--strict-markers", (repo / "pytest.ini").read_text(encoding="utf-8"))
+            self.assertIn("minversion", (repo / "setup.cfg").read_text(encoding="utf-8"))
+            self.assertIn('"module_root"', (repo / ".factory-scope.json").read_text(encoding="utf-8"))
+
+            # Untracked .venv created during install_command (with *.pth inside) must not fail verify
+            pth = repo / ".venv" / "lib" / "python3.12" / "site-packages" / "editable.pth"
+            pth.parent.mkdir(parents=True)
+            pth.write_text("/app\n", encoding="utf-8")
+            self.assertEqual(verify_overlay(repo, manifest), [])
+
+            # However, a PR committing a tracked .venv/ file MUST be rejected by apply_overlay
+            _git(repo, "add", "-f", ".venv/lib/python3.12/site-packages/editable.pth")
+            _git(repo, "commit", "-m", "sneak tracked venv")
+            with self.assertRaises(ValueError):
+                apply_overlay(repo, "main", manifest)
+
 
 if __name__ == "__main__":
     unittest.main()

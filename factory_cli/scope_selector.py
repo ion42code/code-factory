@@ -24,10 +24,13 @@ DEFAULT_FULL_SUITE_TRIGGERS: tuple[str, ...] = (
     "conftest.py",
     "**/conftest.py",
     "pyproject.toml",
+    "pytest.ini",
     "setup.py",
     "setup.cfg",
     "requirements*.txt",
     "ruff.toml",
+    ".factory-scope.json",
+    ".factory-judging.json",
 )
 
 DEFAULT_NON_MODULE_PREFIXES: tuple[str, ...] = (
@@ -228,21 +231,51 @@ def select_scope(
     )
 
 
+def load_scope_config_from_git(
+    repo_root: Path,
+    ref: str,
+    rel_path: str = ".factory-scope.json",
+) -> dict[str, object]:
+    """Load scope configuration strictly from a trusted git ref (e.g., BASE_SHA)."""
+    proc = subprocess.run(
+        ["git", "-C", str(repo_root), "show", f"{ref}:{rel_path}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return {}
+    return json.loads(proc.stdout)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Select affected test suites for changed files.")
     parser.add_argument("--repo", type=Path, default=Path("."))
     parser.add_argument("--base-ref", default=None, help="Git base ref for diff.")
     parser.add_argument("--head-ref", default="HEAD", help="Git head ref for diff.")
     parser.add_argument("--files", nargs="*", default=None, help="Explicit changed file paths.")
-    parser.add_argument("--config", type=Path, default=None, help="Optional JSON scope config.")
+    parser.add_argument("--config", type=Path, default=None, help="Optional JSON scope config file.")
+    parser.add_argument(
+        "--config-ref",
+        default=None,
+        help="Trusted git ref to read .factory-scope.json from (defaults to --base-ref when set).",
+    )
     parser.add_argument("--github-output", type=Path, default=None, help="Write GitHub Actions outputs.")
     args = parser.parse_args(argv)
 
     repo_root = args.repo.resolve()
     cfg: dict[str, object] = {}
-    config_path = args.config or (repo_root / ".factory-scope.json")
-    if config_path.exists():
-        cfg = json.loads(config_path.read_text(encoding="utf-8"))
+    if args.config is not None:
+        if args.config.exists():
+            cfg = json.loads(args.config.read_text(encoding="utf-8"))
+    elif args.config_ref or args.base_ref:
+        trusted_ref = args.config_ref or args.base_ref
+        assert trusted_ref is not None
+        cfg = load_scope_config_from_git(repo_root, trusted_ref)
+    else:
+        default_cfg = repo_root / ".factory-scope.json"
+        if default_cfg.exists():
+            cfg = json.loads(default_cfg.read_text(encoding="utf-8"))
 
     if args.files is not None:
         changed = list(args.files)

@@ -17,6 +17,9 @@ class TestAiReview(unittest.TestCase):
     def test_env_secret_guard_blocks_unexpected_secrets(self) -> None:
         fake_env = {
             "PATH": "/usr/bin",
+            "ACTIONS_RUNTIME_TOKEN": "gh-builtin-runtime-token",
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "gh-builtin-oidc-token",
+            "ACTIONS_ID_TOKEN_REQUEST_URL": "https://pipelines.actions.githubusercontent.com/oidc",
             "ANTHROPIC_API_KEY": "allowed-step-key",
             "GITHUB_TOKEN": "leaked-job-token",
         }
@@ -24,7 +27,11 @@ class TestAiReview(unittest.TestCase):
         self.assertEqual(leaked, ["GITHUB_TOKEN"])
 
         clean = check_env_secret_leak(
-            env={"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "allowed-step-key"},
+            env={
+                "PATH": "/usr/bin",
+                "ACTIONS_RUNTIME_TOKEN": "gh-builtin-runtime-token",
+                "ANTHROPIC_API_KEY": "allowed-step-key",
+            },
             allowed_keys=("ANTHROPIC_API_KEY",),
         )
         self.assertEqual(clean, [])

@@ -13,6 +13,20 @@ class TestCheckWorkflowSecurity(unittest.TestCase):
         findings = audit_workflows_dir(REPO_ROOT)
         self.assertEqual(findings, [], msg=f"Unexpected security findings: {findings}")
 
+    def test_reusable_workflows_have_live_github_runner_fixes(self) -> None:
+        ai_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-ai-review.yml").read_text(encoding="utf-8")
+        self.assertIn("ACTIONS_RUNTIME_TOKEN|ACTIONS_ID_TOKEN_REQUEST_TOKEN|ACTIONS_ID_TOKEN_REQUEST_URL", ai_wf)
+        self.assertIn('credential.helper=!gh auth git-credential', ai_wf)
+        self.assertIn('mv _factory "$RUNNER_TEMP/_factory"', ai_wf)
+        self.assertNotIn("PYTHONPATH=_factory", ai_wf)
+
+        ci_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-ci.yml").read_text(encoding="utf-8")
+        self.assertIn('mv _factory "$RUNNER_TEMP/_factory"', ci_wf)
+        self.assertIn('--config-ref "$BASE_SHA"', ci_wf)
+        self.assertIn("needs: [plan, test-shard]", ci_wf)
+        self.assertIn("name: Tests", ci_wf)
+        self.assertNotIn("PYTHONPATH=_factory", ci_wf)
+
     def test_product_template_workflows_pass_security_audit(self) -> None:
         tpl_root = REPO_ROOT / "templates" / "product-repo"
         findings = audit_workflows_dir(tpl_root)

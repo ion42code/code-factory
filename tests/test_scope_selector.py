@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from factory_cli.scope_selector import select_scope
+from factory_cli.scope_selector import load_scope_config_from_git, select_scope
 
 
 class TestScopeSelector(unittest.TestCase):
@@ -55,6 +57,47 @@ class TestScopeSelector(unittest.TestCase):
             (root / "modules" / "orphan" / "logic.py").write_text("pass\n", encoding="utf-8")
             sel = select_scope(["modules/orphan/logic.py"], root, module_root="modules")
             self.assertTrue(sel.run_full_suite)
+
+    def test_scope_config_loads_from_trusted_base_ref_not_pr_head(self) -> None:
+        env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
+            (repo / ".factory-scope.json").write_text(
+                '{"module_root": "modules", "module_test_map": {"billing": ["tests/billing"]}}\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
+            subprocess.run(
+                ["git", "-C", str(repo), "commit", "-m", "main scope"],
+                check=True,
+                capture_output=True,
+                env=env,
+            )
+
+            subprocess.run(["git", "-C", str(repo), "checkout", "-b", "pr"], check=True, capture_output=True)
+            (repo / ".factory-scope.json").write_text(
+                '{"module_root": "tampered", "module_test_map": {}}\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
+            subprocess.run(
+                ["git", "-C", str(repo), "commit", "-m", "tamper scope"],
+                check=True,
+                capture_output=True,
+                env=env,
+            )
+
+            cfg = load_scope_config_from_git(repo, "main")
+            self.assertEqual(cfg["module_root"], "modules")
+            self.assertEqual(cfg["module_test_map"], {"billing": ["tests/billing"]})
 
 
 if __name__ == "__main__":

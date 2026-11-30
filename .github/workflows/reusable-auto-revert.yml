@@ -73,6 +73,12 @@ jobs:
           path: _factory
           persist-credentials: false
 
+      - name: Relocate code-factory outside workspace
+        if: inputs.failed_run_attempt >= 2
+        run: |
+          rm -rf "$RUNNER_TEMP/_factory"
+          mv _factory "$RUNNER_TEMP/_factory"
+
       - name: Set up Python
         if: inputs.failed_run_attempt >= 2
         uses: actions/setup-python@v5
@@ -101,7 +107,7 @@ jobs:
           git revert --no-edit "$BAD_SHA"
 
           # Prove via tree hash before pushing that this is a genuine pure revert
-          PYTHONPATH=_factory python3 -m factory_cli.pure_revert \
+          PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.pure_revert \
             --repo . \
             --base-ref "$BASE_SHA" \
             --head-ref HEAD

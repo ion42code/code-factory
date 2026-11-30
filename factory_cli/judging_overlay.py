@@ -26,9 +26,14 @@ DEFAULT_JUDGING_GLOBS: tuple[str, ...] = (
     "factory_cli/**",
     "conftest.py",
     "**/conftest.py",
+    "pyproject.toml",
+    "pytest.ini",
+    "setup.cfg",
     "ruff.toml",
     ".gitleaks.toml",
     ".pre-commit-config.yaml",
+    ".factory-scope.json",
+    ".factory-judging.json",
     "requirements*.txt",
     "sitecustomize.py",
     "**/sitecustomize.py",
@@ -36,6 +41,20 @@ DEFAULT_JUDGING_GLOBS: tuple[str, ...] = (
     "**/usercustomize.py",
     "*.pth",
     "**/*.pth",
+)
+
+IGNORED_WORKSPACE_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        ".tox",
+        ".nox",
+        "__pycache__",
+        "node_modules",
+        ".pytest_cache",
+        ".ruff_cache",
+    }
 )
 
 
@@ -99,10 +118,10 @@ def _list_ref_tree(repo_root: Path, ref: str) -> dict[str, str]:
 
 
 def _list_workspace_files(repo_root: Path) -> list[str]:
-    """Walk workspace excluding .git and return sorted POSIX relative paths."""
+    """Walk workspace excluding .git and virtualenv/cache dirs; return sorted POSIX paths."""
     found: list[str] = []
     for root, dirs, files in os.walk(repo_root, followlinks=False):
-        dirs[:] = [d for d in dirs if d != ".git"]
+        dirs[:] = [d for d in dirs if d not in IGNORED_WORKSPACE_DIRS]
         rel_root = Path(root).relative_to(repo_root)
         for name in files:
             rel = (rel_root / name).as_posix()
@@ -130,6 +149,12 @@ def apply_overlay(
 ) -> dict[str, object]:
     """Overlay ``base_ref``'s judging files into ``repo_root`` and write manifest."""
     repo_root = repo_root.resolve()
+    tracked_venvs = str(_git(repo_root, "ls-files", ".venv", "venv")).strip()
+    if tracked_venvs:
+        raise ValueError(
+            "Repository must not track .venv/ or venv/ files (anti-reward-hacking guard): "
+            + tracked_venvs.splitlines()[0]
+        )
     base_sha = str(_git(repo_root, "rev-parse", f"{base_ref}^{{commit}}")).strip()
     ref_tree = _list_ref_tree(repo_root, base_sha)
 
