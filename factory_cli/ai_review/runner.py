@@ -142,7 +142,7 @@ def _call_anthropic(system_prompt: str, user_prompt: str, model: str, timeout: i
         },
         payload={
             "model": model,
-            "max_tokens": 4096,
+            "max_tokens": 16384,
             "system": system_prompt,
             "messages": [{"role": "user", "content": user_prompt}],
         },
@@ -154,7 +154,10 @@ def _call_anthropic(system_prompt: str, user_prompt: str, model: str, timeout: i
         for block in content
         if isinstance(block, dict) and block.get("type") == "text"
     ]
-    return "\n".join(parts).strip()
+    text = "\n".join(parts).strip()
+    if not text and data.get("stop_reason") == "max_tokens":
+        raise RuntimeError("Anthropic response hit max_tokens before emitting text.")
+    return text
 
 
 def _call_openai(system_prompt: str, user_prompt: str, model: str, timeout: int) -> str:

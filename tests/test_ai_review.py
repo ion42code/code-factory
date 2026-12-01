@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from factory_cli.ai_review import (
     build_review_prompt,
@@ -9,6 +10,7 @@ from factory_cli.ai_review import (
     parse_review_output,
     run_review,
 )
+from factory_cli.ai_review import runner as ai_runner
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -111,6 +113,41 @@ class TestAiReview(unittest.TestCase):
         )
         self.assertEqual(res.verdict, "FAIL")
         self.assertIn("ENV_SECRET_LEAK", res.reason)
+
+    def test_call_anthropic_sends_16384_max_tokens_and_reports_truncation(self) -> None:
+        captured: dict[str, object] = {}
+
+        def fake_post(url: str, headers: dict[str, str], payload: dict[str, object], timeout: int) -> dict[str, object]:
+            captured["url"] = url
+            captured["payload"] = payload
+            return {
+                "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": "0 findings. Nothing to fix.\n\nVerdict: PASS"}],
+            }
+
+        with (
+            mock.patch.dict("os.environ", {"ANTHROPIC_API_KEY": "step-only-key"}, clear=False),
+            mock.patch.object(ai_runner, "_http_post_json", side_effect=fake_post),
+        ):
+            out = ai_runner._call_anthropic("sys", "usr", "claude-sonnet-5-5", 300)
+
+        self.assertEqual(captured["payload"]["max_tokens"], 16384)  # type: ignore[index]
+        self.assertIn("Verdict: PASS", out)
+
+        def fake_truncated_post(
+            url: str, headers: dict[str, str], payload: dict[str, object], timeout: int
+        ) -> dict[str, object]:
+            return {
+                "stop_reason": "max_tokens",
+                "content": [{"type": "thinking", "thinking": "..."}],
+            }
+
+        with (
+            mock.patch.dict("os.environ", {"ANTHROPIC_API_KEY": "step-only-key"}, clear=False),
+            mock.patch.object(ai_runner, "_http_post_json", side_effect=fake_truncated_post),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "hit max_tokens before emitting text"):
+                ai_runner._call_anthropic("sys", "usr", "claude-sonnet-5-5", 300)
 
 
 if __name__ == "__main__":
