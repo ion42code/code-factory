@@ -16,8 +16,9 @@ class TestCheckWorkflowSecurity(unittest.TestCase):
     def test_reusable_workflows_have_live_github_runner_fixes(self) -> None:
         ai_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-ai-review.yml").read_text(encoding="utf-8")
         self.assertIn("ACTIONS_RUNTIME_TOKEN|ACTIONS_ID_TOKEN_REQUEST_TOKEN|ACTIONS_ID_TOKEN_REQUEST_URL", ai_wf)
-        self.assertIn('credential.helper=!gh auth git-credential', ai_wf)
+        self.assertIn("credential.helper=!gh auth git-credential", ai_wf)
         self.assertIn('mv _factory "$RUNNER_TEMP/_factory"', ai_wf)
+        self.assertIn("if: github.event.pull_request.state == 'open'", ai_wf)
         self.assertNotIn("PYTHONPATH=_factory", ai_wf)
 
         ci_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-ci.yml").read_text(encoding="utf-8")
@@ -25,7 +26,33 @@ class TestCheckWorkflowSecurity(unittest.TestCase):
         self.assertIn('--config-ref "$BASE_SHA"', ci_wf)
         self.assertIn("needs: [plan, test-shard]", ci_wf)
         self.assertIn("name: Tests", ci_wf)
+        self.assertIn("skip_draft_prs", ci_wf)
+        self.assertIn("!cancelled()", ci_wf)
         self.assertNotIn("PYTHONPATH=_factory", ci_wf)
+
+        hygiene_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-pr-hygiene.yml").read_text(encoding="utf-8")
+        self.assertIn("ruff check .", hygiene_wf)
+        self.assertIn("max_lines:", hygiene_wf)
+        self.assertIn("--max-lines", hygiene_wf)
+
+        revert_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-auto-revert.yml").read_text(encoding="utf-8")
+        self.assertIn("::warning::AUTO_REVERT_TOKEN is not configured", revert_wf)
+
+        tpl_ci = (REPO_ROOT / "templates" / "product-repo" / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("ready_for_review", tpl_ci)
+        self.assertIn("skip_draft_prs: true", tpl_ci)
+
+        tpl_review = (
+            REPO_ROOT / "templates" / "product-repo" / ".github" / "workflows" / "review.yml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("ready_for_review", tpl_review)
+
+        tpl_hygiene = (
+            REPO_ROOT / "templates" / "product-repo" / ".github" / "workflows" / "hygiene.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("max_lines: 600", tpl_hygiene)
 
     def test_product_template_workflows_pass_security_audit(self) -> None:
         tpl_root = REPO_ROOT / "templates" / "product-repo"

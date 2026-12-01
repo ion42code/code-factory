@@ -13,9 +13,9 @@ import json
 import os
 import subprocess
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Sequence
 
 FACTORY_PATH_PREFIXES: tuple[str, ...] = (
     ".github/",
@@ -28,7 +28,17 @@ FACTORY_PATH_PREFIXES: tuple[str, ...] = (
 )
 
 IGNORED_DIRS = frozenset(
-    {".git", "__pycache__", ".venv", "venv", "node_modules", ".pytest_cache", ".ruff_cache"}
+    {
+        ".git",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "node_modules",
+        ".pytest_cache",
+        ".ruff_cache",
+        "dist",
+        "build",
+    }
 )
 
 TEXT_EXTENSIONS = frozenset(
@@ -63,22 +73,47 @@ class AuditReport:
     slowest_test_files: list[dict[str, object]]
 
 
+def _iter_repo_files(repo_root: Path) -> list[Path]:
+    """Return tracked files via ``git ls-files -z`` when in a git repo, else walk workspace."""
+    proc = subprocess.run(
+        ["git", "-C", str(repo_root), "ls-files", "-z"],
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode == 0:
+        paths: list[Path] = []
+        for raw in proc.stdout.split(b"\x00"):
+            if not raw:
+                continue
+            rel = raw.decode("utf-8", errors="surrogateescape")
+            candidate = repo_root / rel
+            if candidate.is_file():
+                paths.append(candidate)
+        return paths
+
+    found: list[Path] = []
+    for root, dirs, files in os.walk(repo_root):
+        dirs[:] = [
+            d for d in dirs if d not in IGNORED_DIRS and not d.endswith(".egg-info")
+        ]
+        for name in files:
+            found.append(Path(root) / name)
+    return found
+
+
 def count_loc_by_dir(repo_root: Path) -> tuple[dict[str, int], int]:
     counts: dict[str, int] = defaultdict(int)
-    for root, dirs, files in os.walk(repo_root):
-        dirs[:] = [d for d in dirs if d not in IGNORED_DIRS]
-        rel_root = Path(root).relative_to(repo_root)
-        bucket = rel_root.parts[0] if rel_root.parts else "<root>"
-        for name in files:
-            path = Path(root) / name
-            if path.suffix.lower() not in TEXT_EXTENSIONS and name != "Dockerfile":
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
-            non_blank = sum(1 for line in text.splitlines() if line.strip())
-            counts[bucket] += non_blank
+    for path in _iter_repo_files(repo_root):
+        rel = path.relative_to(repo_root)
+        bucket = rel.parts[0] if len(rel.parts) > 1 else "<root>"
+        if path.suffix.lower() not in TEXT_EXTENSIONS and path.name != "Dockerfile":
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        non_blank = sum(1 for line in text.splitlines() if line.strip())
+        counts[bucket] += non_blank
     sorted_counts = dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
     return sorted_counts, sum(sorted_counts.values())
 

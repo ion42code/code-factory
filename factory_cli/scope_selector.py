@@ -13,9 +13,9 @@ import fnmatch
 import json
 import subprocess
 import sys
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Sequence
 
 DEFAULT_FULL_SUITE_TRIGGERS: tuple[str, ...] = (
     ".github/**",

@@ -6,9 +6,9 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Sequence
 
 from factory_cli.scope_selector import get_changed_files_git, is_test_file
 

@@ -13,3 +13,7 @@ Append-only record of human architectural and policy decisions. Check prior entr
 ## DEC-003 — Anti-Reward-Hacking Defaults (2026-11-30)
 - **Decision:** All PR CI jobs overlay `main`'s copy of `JUDGING_GLOBS` with SHA-256 + mode verification; AI reviews execute from `BASE_SHA` on `pull_request_target` with hard-fail env-secret checks; auto-revert skips AI review only when `pure_revert.py` cryptographically proves tree equality with a prior `main` commit.
 - **Rationale:** Eliminates check-gaming by autonomous agents and prevents prompt-injection or workflow-injection privilege escalation.
+
+## DEC-004 — CI Ruff Enforcement, Open-PR Review Guard, Opt-In Draft Skip & Repo Protection (2026-12-01)
+- **Decision:** Enforce `ruff check .` (using `BASE_SHA` config) in `reusable-pr-hygiene.yml` by default; guard `reusable-ai-review.yml` jobs with `github.event.pull_request.state == 'open'`; add opt-in `skip_draft_prs` (`false` default for caller compatibility, `true` in starter template with `ready_for_review` trigger) and optional `max_lines` (`0` default, `600` in starter template); protect `ion42code/code-factory` `main` and `v*` tags via GitHub Rulesets.
+- **Rationale:** Closes real-world enforcement gaps observed across live product repos while keeping backwards compatibility for callers pinned to `@v1`.

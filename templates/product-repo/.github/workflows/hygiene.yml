@@ -17,4 +17,5 @@ jobs:
       factory_repo: "__FACTORY_REPO__"
       factory_ref: "__FACTORY_REF__"
       warn_lines: 300
+      max_lines: 600
       module_root: "modules"

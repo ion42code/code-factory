@@ -16,9 +16,9 @@ import os
 import subprocess
 import sys
 import urllib.request
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable, Sequence
 
 from runners.probe import IsolationProbeReport, VmExecFn, run_isolation_probe
 
@@ -51,6 +51,8 @@ def mint_registration_token(
     else:
         raise ValueError("Provide either repo ('owner/repo') or org.")
 
+    if not url.startswith(("https://", "http://")):
+        raise ValueError(f"Unsupported GitHub API URL scheme: {url}")
     req = urllib.request.Request(
         url,
         data=b"{}",
@@ -61,7 +63,7 @@ def mint_registration_token(
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310 - scheme validated above
         payload = json.loads(resp.read().decode("utf-8"))
     token = str(payload.get("token", "")).strip()
     if not token:

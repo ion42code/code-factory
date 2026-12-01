@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as ET  # noqa: S314 - parses trusted local CI JUnit XML
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Sequence
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,7 @@ def parse_junit_flakes(xml_paths: Sequence[Path]) -> list[str]:
     for xml_path in xml_paths:
         if not xml_path.exists():
             continue
-        tree = ET.parse(xml_path)
+        tree = ET.parse(xml_path)  # noqa: S314 - parses trusted local CI JUnit XML
         root = tree.getroot()
 
         outcomes: dict[str, list[bool]] = {}
@@ -76,7 +76,7 @@ def parse_junit_flakes(xml_paths: Sequence[Path]) -> list[str]:
 def _parse_iso(ts: str) -> datetime:
     dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
     return dt
 
 
@@ -91,7 +91,7 @@ def update_flake_ledger(
     threshold: int = 2,
 ) -> FlakeReport:
     """Append newly detected flakes, prune entries older than window_days, and find offenders."""
-    current_time = now or datetime.now(timezone.utc)
+    current_time = now or datetime.now(UTC)
     cutoff = current_time - timedelta(days=window_days)
 
     entries: list[dict[str, str]] = []
@@ -108,7 +108,7 @@ def update_flake_ledger(
         if ev_dt >= cutoff:
             kept.append(ev)
 
-    iso_now = current_time.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    iso_now = current_time.astimezone(UTC).isoformat().replace("+00:00", "Z")
     for test_id in detected_flakes:
         kept.append(
             asdict(

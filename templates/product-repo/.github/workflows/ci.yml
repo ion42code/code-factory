@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   schedule:
@@ -24,5 +25,6 @@ jobs:
       python_version: "3.12"
       shards: 1
       force_full_suite: ${{ github.event_name != 'pull_request' }}
+      skip_draft_prs: true
       install_command: "python3 -m pip install -e .[dev]"
       gates_command: "python3 gates/imports.py && python3 gates/lint.py && python3 gates/feature_map.py"

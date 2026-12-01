@@ -19,6 +19,14 @@ on:
         description: "Soft warning threshold for PR diff lines"
         type: number
         default: 300
+      max_lines:
+        description: "Hard cap for PR diff lines (0 disables hard failure)"
+        type: number
+        default: 0
+      run_ruff:
+        description: "Run ruff check . using trusted base-branch lint config"
+        type: boolean
+        default: true
       module_root:
         description: "Optional module root subdirectory (e.g. src)"
         type: string
@@ -68,12 +76,29 @@ jobs:
       - name: Audit workflow security
         run: PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.check_workflow_security --repo .
 
+      - name: Run ruff lint (base-branch config on PRs)
+        if: inputs.run_ruff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
+            for cfg in ruff.toml .ruff.toml pyproject.toml; do
+              if git cat-file -e "${BASE_SHA}:${cfg}" 2>/dev/null; then
+                git show "${BASE_SHA}:${cfg}" > "$cfg"
+              fi
+            done
+          fi
+          python3 -m pip install --quiet ruff
+          ruff check .
+
       - name: Check PR issue link, size, and single-module scope
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
           WARN_LINES: ${{ inputs.warn_lines }}
+          MAX_LINES: ${{ inputs.max_lines }}
           MODULE_ROOT: ${{ inputs.module_root }}
           ALLOW_MULTI: ${{ inputs.allow_multi_module }}
         run: |
@@ -87,6 +112,8 @@ jobs:
           fi
           if PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.pure_revert --repo . --base-ref "$BASE_SHA" --head-ref HEAD >/dev/null 2>&1; then
             EXTRA_ARGS+=(--skip-issue-check --allow-multi-module)
+          elif [ "${MAX_LINES:-0}" -gt 0 ]; then
+            EXTRA_ARGS+=(--max-lines "$MAX_LINES")
           fi
           PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.check_pr_hygiene \
             --repo . \

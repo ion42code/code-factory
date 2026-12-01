@@ -17,9 +17,9 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable, Mapping, Sequence
 
 from factory_cli.ai_review.prompts import build_review_prompt, load_base_context
 
@@ -131,9 +131,11 @@ def parse_review_output(raw_text: str) -> ParsedReview:
 
 
 def _http_post_json(url: str, headers: dict[str, str], payload: dict[str, object], timeout: int) -> dict[str, object]:
+    if not url.startswith(("https://", "http://")):
+        raise ValueError(f"Unsupported API URL scheme: {url}")
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - scheme validated above
         data = resp.read().decode("utf-8")
     return json.loads(data)
 

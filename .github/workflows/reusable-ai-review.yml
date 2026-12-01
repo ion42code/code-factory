@@ -48,6 +48,7 @@ permissions:
 jobs:
   check-pure-revert:
     name: Check Pure Revert Bypass
+    if: github.event.pull_request.state == 'open'
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 5
     outputs:
@@ -115,6 +116,7 @@ jobs:
 
   review-primary:
     name: AI review (Primary)
+    if: github.event.pull_request.state == 'open'
     needs: check-pure-revert
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 20
@@ -220,6 +222,7 @@ jobs:
 
   review-secondary:
     name: AI review (Secondary)
+    if: github.event.pull_request.state == 'open'
     needs: check-pure-revert
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 20

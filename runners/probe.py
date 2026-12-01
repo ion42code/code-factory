@@ -19,9 +19,9 @@ import socket
 import subprocess
 import sys
 import threading
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable, Sequence
 
 REQUIRED_FIREWALL_CIDRS: tuple[str, ...] = (
     "10.0.0.0/8",
@@ -101,7 +101,7 @@ def _probe_host_loopback_isolation(vm_exec: VmExecFn) -> list[ProbeCheck]:
         while not stop_event.is_set():
             try:
                 conn, _addr = server.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break

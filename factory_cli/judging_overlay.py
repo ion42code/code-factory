@@ -16,9 +16,9 @@ import os
 import stat
 import subprocess
 import sys
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
-from typing import Iterable, Sequence
 
 DEFAULT_JUDGING_GLOBS: tuple[str, ...] = (
     ".github/workflows/**",
@@ -181,7 +181,7 @@ def apply_overlay(
             dest.unlink()
         dest.write_bytes(blob)
         perm = 0o755 if git_mode == "100755" else 0o644
-        os.chmod(dest, perm)
+        os.chmod(dest, perm)  # noqa: S103 - restores exact git tree blob mode (0644/0755)
         overlaid.append(_fingerprint_file(repo_root, rel_path))
 
     manifest: dict[str, object] = {

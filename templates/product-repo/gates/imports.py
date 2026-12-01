@@ -10,9 +10,9 @@ from __future__ import annotations
 import argparse
 import ast
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 
 @dataclass(frozen=True)
@@ -30,9 +30,8 @@ def _iter_imported_names(tree: ast.AST) -> list[tuple[int, str]]:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 imports.append((node.lineno, alias.name))
-        elif isinstance(node, ast.ImportFrom):
-            if node.level == 0 and node.module:
-                imports.append((node.lineno, node.module))
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            imports.append((node.lineno, node.module))
     return imports
 
 
@@ -87,7 +86,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--repo", type=Path, default=Path("."))
     parser.add_argument("--modules-dir", default="modules")
     parser.add_argument("--shared-pkg", default="shared")
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Fail if --modules-dir does not exist instead of warning.",
+    )
     args = parser.parse_args(argv)
+
+    root_path = args.repo.resolve() / args.modules_dir
+    if not root_path.exists():
+        msg = (
+            f"Modules directory '{args.modules_dir}' does not exist in {args.repo.resolve()}; "
+            "pass --modules-dir <dir> or remove gates/imports.py if not using subpackages."
+        )
+        if args.strict:
+            print(f"[FAIL] {msg}", file=sys.stderr)
+            return 1
+        print(f"[WARN] {msg}", file=sys.stderr)
+        return 0
 
     violations = check_module_imports(
         args.repo, modules_dir=args.modules_dir, shared_pkg=args.shared_pkg

@@ -27,6 +27,10 @@ on:
         description: "Force full test suite even on PRs"
         type: boolean
         default: false
+      skip_draft_prs:
+        description: "Skip CI jobs on draft PRs (caller ci.yml must include pull_request types: [opened, synchronize, reopened, ready_for_review])"
+        type: boolean
+        default: false
       install_command:
         description: "Command to install project dependencies"
         type: string
@@ -46,6 +50,7 @@ permissions:
 jobs:
   plan:
     name: Scope & Shard Plan
+    if: github.event_name != 'pull_request' || !inputs.skip_draft_prs || !github.event.pull_request.draft
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 10
     outputs:
@@ -114,6 +119,7 @@ jobs:
 
   test-shard:
     name: Test shard (${{ matrix.shard }})
+    if: github.event_name != 'pull_request' || !inputs.skip_draft_prs || !github.event.pull_request.draft
     needs: plan
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 30
@@ -216,7 +222,7 @@ jobs:
 
   tests:
     name: Tests
-    if: always()
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !inputs.skip_draft_prs || !github.event.pull_request.draft) }}
     needs: [plan, test-shard]
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 5

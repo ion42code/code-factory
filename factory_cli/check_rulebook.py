@@ -13,9 +13,9 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Sequence
 
 RULE_LINE_RE = re.compile(r"^\s*\d+\.\s+\S")
 

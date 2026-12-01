@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from factory_cli.audit_repo import run_audit
@@ -88,7 +90,7 @@ class TestFlakyReportAndAudit(unittest.TestCase):
             )
 
             ledger = Path(tmp) / "flake_ledger.json"
-            t0 = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
+            t0 = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
             rep1 = update_flake_ledger(ledger, ["tests.test_api::test_flaky_retry"], now=t0)
             self.assertEqual(rep1.offenders, {})
 
@@ -125,6 +127,38 @@ class TestFlakyReportAndAudit(unittest.TestCase):
             self.assertIn("factory_cli", rep.loc_by_dir)
             self.assertEqual(rep.slowest_test_files[0]["file"], "tests/test_slow.py")
             self.assertEqual(rep.slowest_test_files[0]["seconds"], 8.0)
+
+    def test_audit_repo_counts_only_git_tracked_files(self) -> None:
+        env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
+            (repo / "src").mkdir()
+            (repo / "src" / "app.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "src/app.py"], check=True, capture_output=True)
+            subprocess.run(
+                ["git", "-C", str(repo), "commit", "-m", "init"],
+                check=True,
+                capture_output=True,
+                env=env,
+            )
+
+            # Create giant untracked output/ and data/ files that should NOT inflate LOC
+            (repo / "output").mkdir()
+            (repo / "output" / "transcript.json").write_text("line\n" * 5000, encoding="utf-8")
+            (repo / "data").mkdir()
+            (repo / "data" / "dump.txt").write_text("noise\n" * 5000, encoding="utf-8")
+
+            rep = run_audit(repo, days=30)
+            self.assertEqual(rep.total_loc, 2)
+            self.assertEqual(rep.loc_by_dir, {"src": 2})
 
 
 if __name__ == "__main__":

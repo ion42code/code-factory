@@ -62,6 +62,12 @@ class TestProductTemplates(unittest.TestCase):
             self.assertEqual(violations[0].source_module, "alpha")
             self.assertEqual(violations[0].imported_module, "beta")
 
+            # Missing modules dir warns (exit 0) by default and fails (exit 1) under --strict
+            empty_root = Path(tmp) / "flat_repo"
+            empty_root.mkdir()
+            self.assertEqual(imports_gate.main(["--repo", str(empty_root)]), 0)
+            self.assertEqual(imports_gate.main(["--repo", str(empty_root), "--strict"]), 1)
+
     def test_template_lint_gate_blocks_os_kill_and_id_int_coercion(self) -> None:
         lint_gate = _load_module("tpl_lint", TEMPLATE_ROOT / "gates" / "lint.py")
         bad_code = "import os\nos.kill(1234, 9)\nx = int(user_id)\ny = int(count)\n"

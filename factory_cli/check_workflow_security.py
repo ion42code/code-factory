@@ -18,9 +18,9 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Sequence
 
 SECRET_ENV_NAME_RE = re.compile(
     r"(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)", re.IGNORECASE
@@ -154,19 +154,22 @@ def audit_workflow_text(rel_path: str, text: str) -> list[WorkflowFinding]:
                     )
                 )
 
-            if uses_pull_request_target and checkout_ref_line is not None:
-                if UNTRUSTED_HEAD_REF_RE.search(checkout_ref_val):
-                    findings.append(
-                        WorkflowFinding(
-                            path=rel_path,
-                            line=checkout_ref_line,
-                            rule="pull-request-target-head-checkout",
-                            message=(
-                                "pull_request_target workflow must never check out untrusted PR head ref "
-                                f"({checkout_ref_val})."
-                            ),
-                        )
+            if (
+                uses_pull_request_target
+                and checkout_ref_line is not None
+                and UNTRUSTED_HEAD_REF_RE.search(checkout_ref_val)
+            ):
+                findings.append(
+                    WorkflowFinding(
+                        path=rel_path,
+                        line=checkout_ref_line,
+                        rule="pull-request-target-head-checkout",
+                        message=(
+                            "pull_request_target workflow must never check out untrusted PR head ref "
+                            f"({checkout_ref_val})."
+                        ),
                     )
+                )
         i += 1
 
     # 3. Check workflow-level and job-level env: blocks for secret-like keys or secrets.*

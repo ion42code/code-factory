@@ -12,9 +12,9 @@ import json
 import os
 import re
 import sys
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable, Sequence
 
 OUTBOUND_TOOL_NAMES = frozenset(
     {

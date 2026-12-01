@@ -10,9 +10,9 @@ from __future__ import annotations
 import argparse
 import ast
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 HTTP_METHODS = frozenset({"get", "post", "put", "patch", "delete", "options", "head", "route"})
 IGNORED_DIRS = frozenset({".git", ".venv", "venv", "__pycache__", "tests", "gates"})

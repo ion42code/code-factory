@@ -99,8 +99,12 @@ Edit only the product-specific details (keep doc files under their hard line cap
    - Set `install_command` to match your repo (e.g., `python3 -m pip install -r requirements.txt -r requirements-dev.txt` or `uv sync` or `python3 -m pip install -e .[dev]`).
    - Make sure `pytest`, `pytest-split`, and `pytest-rerunfailures` are installed by `install_command`.
    - Leave `shards: 1` until you profile `test_durations.json` and actually need sharding.
-5. **`.github/workflows/review.yml`:**
+   - The starter `ci.yml` enables `skip_draft_prs: true` paired with `pull_request.types: [opened, synchronize, reopened, ready_for_review]` so draft PRs wait for AI review before burning CI slots. (Existing repos upgrading to `skip_draft_prs: true` must add `ready_for_review` to `ci.yml` at the same time.)
+5. **`.github/workflows/hygiene.yml`:**
+   - Runs `ruff check .` automatically using `main`'s lint config (`run_ruff: true` default), warns at `warn_lines: 300`, and fails hard at `max_lines: 600` in the starter template (configurable; set `0` to disable hard failure).
+6. **`.github/workflows/review.yml`:**
    - Choose `primary_provider` / `secondary_provider` (`anthropic`, `openai`, `gemini`, or `dry-run` while testing) and update `primary_model` / `secondary_model` to your preferred current model IDs + matching secret names (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY`).
+   - Omit `ready_for_review` from `review.yml`'s `pull_request_target.types` so marking a reviewed draft PR ready does not trigger a duplicate review pass.
    - *Design note:* `reusable-ai-review.yml@v1` performs fast, low-cost single-shot diff review over the provider API (or pluggable read-only CLI via `provider: command` if you later want an agentic repo-browsing reviewer).
 6. **Optional `.factory-scope.json` (in product repo root):** Customize path-to-test mapping if your tests don't follow `tests/<module>/` or `tests/test_<module>.py`:
    ```json

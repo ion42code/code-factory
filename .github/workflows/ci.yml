@@ -36,6 +36,11 @@ jobs:
       - name: Audit workflow security
         run: python3 -m factory_cli.check_workflow_security
 
+      - name: Lint with ruff
+        run: |
+          python3 -m pip install --quiet ruff
+          ruff check .
+
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -p "test_*.py" -v
 
