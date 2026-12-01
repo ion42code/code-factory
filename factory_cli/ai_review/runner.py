@@ -25,6 +25,11 @@ from factory_cli.ai_review.prompts import build_review_prompt, load_base_context
 
 SECRET_VAR_RE = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)", re.IGNORECASE)
 VERDICT_RE = re.compile(r"^\s*Verdict:\s*(PASS|FAIL)\s*$", re.MULTILINE)
+SUMMARY_COUNT_RE = re.compile(
+    r"^\s*(?:\*\*)?(?:(?P<important>\d+)\s+Important,\s*\d+\s+Nits?\b|"
+    r"(?P<zero>0)\s+findings\.\s+Nothing to fix\.)",
+    re.IGNORECASE | re.MULTILINE,
+)
 IMPORTANT_COUNT_RE = re.compile(r"(\d+)\s+Important\b", re.IGNORECASE)
 IMPORTANT_TAG_RE = re.compile(r"(?:^|\s)[-*]?\s*(?:\*\*)?\[?Important\]?(?:\*\*)?[:\s]", re.IGNORECASE | re.MULTILINE)
 
@@ -95,12 +100,16 @@ def parse_review_output(raw_text: str) -> ParsedReview:
 
     declared_verdict = matches[-1].upper()
 
-    important_count = 0
-    count_match = IMPORTANT_COUNT_RE.search(text.splitlines()[0])
-    if count_match:
-        important_count = int(count_match.group(1))
+    summary_matches = list(SUMMARY_COUNT_RE.finditer(text))
+    if summary_matches:
+        last_summary = summary_matches[-1]
+        important_count = int(last_summary.group("important") or last_summary.group("zero"))
     else:
-        important_count = len(IMPORTANT_TAG_RE.findall(text))
+        count_match = IMPORTANT_COUNT_RE.search(text.splitlines()[0])
+        if count_match:
+            important_count = int(count_match.group(1))
+        else:
+            important_count = len(IMPORTANT_TAG_RE.findall(text))
 
     if declared_verdict == "PASS" and important_count > 0:
         return ParsedReview(

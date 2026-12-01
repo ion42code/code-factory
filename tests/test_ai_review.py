@@ -51,6 +51,28 @@ class TestAiReview(unittest.TestCase):
         good = "0 findings. Nothing to fix.\n\nVerdict: PASS"
         self.assertEqual(parse_review_output(good).verdict, "PASS")
 
+    def test_parse_review_output_uses_last_self_corrected_summary_line(self) -> None:
+        self_corrected_pass = (
+            "2 Important, 0 Nit...\n"
+            "Correction: I found no Important issues. The correct summary is:\n"
+            "0 Important, 3 Nit.\n\n"
+            "- Nit: modules/artwork/render.py:12 minor style nit.\n\n"
+            "Verdict: PASS"
+        )
+        parsed = parse_review_output(self_corrected_pass)
+        self.assertEqual(parsed.verdict, "PASS")
+        self.assertEqual(parsed.important_count, 0)
+
+        self_corrected_fail = (
+            "0 Important, 2 Nit.\n"
+            "Wait — one finding is actually critical:\n"
+            "1 Important, 1 Nit.\n\n"
+            "Verdict: PASS"
+        )
+        parsed_fail = parse_review_output(self_corrected_fail)
+        self.assertEqual(parsed_fail.verdict, "FAIL")
+        self.assertEqual(parsed_fail.important_count, 1)
+
     def test_prompt_wraps_diff_as_untrusted_data(self) -> None:
         sys_p, usr_p = build_review_prompt(
             role="primary",
