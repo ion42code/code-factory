@@ -53,7 +53,7 @@ def mint_registration_token(
 
     if not url.startswith(("https://", "http://")):
         raise ValueError(f"Unsupported GitHub API URL scheme: {url}")
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310 - scheme validated above
         url,
         data=b"{}",
         headers={

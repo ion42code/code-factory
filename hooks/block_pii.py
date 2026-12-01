@@ -93,7 +93,7 @@ def scan_text_for_pii(
         if domain not in SAFE_EMAIL_DOMAINS:
             findings.append(PiiFinding(category="email", snippet=_redact(match.group(0))))
 
-    for match in SSN_RE.finditer(text):
+    for _match in SSN_RE.finditer(text):
         findings.append(PiiFinding(category="ssn", snippet="***-**-****"))
 
     for match in PHONE_RE.finditer(text):

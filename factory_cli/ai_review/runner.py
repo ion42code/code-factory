@@ -14,7 +14,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
@@ -134,7 +133,7 @@ def _http_post_json(url: str, headers: dict[str, str], payload: dict[str, object
     if not url.startswith(("https://", "http://")):
         raise ValueError(f"Unsupported API URL scheme: {url}")
     body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310 - scheme validated above
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - scheme validated above
         data = resp.read().decode("utf-8")
     return json.loads(data)

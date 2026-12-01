@@ -86,9 +86,13 @@ jobs:
           python-version: "3.12"
 
       - name: Warn if AUTO_REVERT_TOKEN is not configured
-        if: inputs.failed_run_attempt >= 2 && secrets.AUTO_REVERT_TOKEN == ''
+        if: inputs.failed_run_attempt >= 2
+        env:
+          HAS_CUSTOM_TOKEN: ${{ secrets.AUTO_REVERT_TOKEN != '' }}
         run: |
-          echo "::warning::AUTO_REVERT_TOKEN is not configured; PRs created with GITHUB_TOKEN will not trigger required CI checks for auto-merge."
+          if [ "$HAS_CUSTOM_TOKEN" != "true" ]; then
+            echo "::warning::AUTO_REVERT_TOKEN is not configured; PRs created with GITHUB_TOKEN will not trigger required CI checks for auto-merge."
+          fi
 
       - name: Create, cryptographically verify, and open revert PR with auto-merge
         if: inputs.failed_run_attempt >= 2
