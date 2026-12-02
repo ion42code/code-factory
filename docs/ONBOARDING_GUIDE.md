@@ -162,7 +162,8 @@ pytest -q
 
 ## 4. Key Rules for Agents Onboarding / Working in a `code-factory` Repo
 
-- **Two-step rule for gate changes:** Because PR CI always overlays `main`'s copy of `JUDGING_GLOBS`, any approved change to a gate or test guard requires PR 1 (update `main`'s gate to accept old + new) followed by PR 2 (ship the new behavior).
+- **Human approval on privileged files:** AI reviewers judge workflow/gate/decision PRs strictly on technical and security regressions (never blocking solely on unverifiable out-of-band chat approval). For hard GitHub-enforced human approval on `.github/workflows/`, `gates/`, `conftest.py`, and `docs/RULEBOOK.md`, add `.github/CODEOWNERS` paired with a dedicated agent GitHub App / bot account and enable **Require review from Code Owners** in your branch ruleset.
+- **Two-step rule for incompatible gate changes:** Because PR CI always overlays `main`'s copy of `JUDGING_GLOBS`, any change to a gate that breaks existing code requires PR 1 (update `main`'s gate to accept old + new) followed by PR 2 (ship the new behavior).
 - **Never disable `conftest.py` offline/KillGuard fixtures** globally; mark only explicitly approved live integration tests with `@pytest.mark.allow_network`.
 - **Keep `code-factory` CLI updates in `ion42code/code-factory`** (tag `v1.x` / move `v1` when ready) rather than forking factory scripts inside product repos.
 - **Monthly 10-minute health check:** Run `PYTHONPATH=~/code-factory python3 -m factory_cli.audit_repo --repo .` to inspect LOC by directory, product-vs-factory commit churn, and the top 10 slowest test files before adding shards or hardware.
