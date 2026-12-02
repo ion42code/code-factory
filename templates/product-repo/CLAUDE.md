@@ -5,6 +5,7 @@
 ## Modules
 - `shared/`: Cross-module contracts, DTOs, and shared clients. Only shared packages may be imported across module boundaries.
 - `modules/<domain>/`: Isolated domain modules. Cross-imports between sibling modules are forbidden by `gates/imports.py`.
+- Composition roots (`cli/`, `api/`): Top-level entrypoints only — the sole packages permitted to wire multiple `modules/<domain>/` packages together while keeping domain modules strictly isolated.
 
 ## Data Stores & Ports
 - Primary store: `<fill in database / storage>`
