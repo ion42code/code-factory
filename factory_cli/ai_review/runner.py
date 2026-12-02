@@ -269,12 +269,13 @@ def run_review(
             reason=f"ENV_SECRET_LEAK: unexpected secret variable(s) in environment: {', '.join(leaked)}",
         )
 
-    review_md, claude_md = load_base_context(base_repo)
+    review_md, claude_md, decisions_md = load_base_context(base_repo)
     system_prompt, user_prompt = build_review_prompt(
         role=role,
         diff_text=diff_text,
         review_md=review_md,
         claude_md=claude_md,
+        decisions_md=decisions_md,
         pr_title=pr_title,
         pr_number=pr_number,
     )

@@ -87,6 +87,30 @@ class TestAiReview(unittest.TestCase):
         self.assertIn("# Review Rules", usr_p)
         self.assertIn("# Arch Map", usr_p)
 
+    def test_base_decisions_ledger_is_loaded_and_included_in_review_prompt(self) -> None:
+        captured: dict[str, str] = {}
+
+        def capture_provider(sys_p: str, usr_p: str, _model: str, _timeout: int) -> str:
+            captured["sys"] = sys_p
+            captured["usr"] = usr_p
+            return "0 findings. Nothing to fix.\n\nVerdict: PASS"
+
+        res = run_review(
+            provider="anthropic",
+            model="test-model",
+            role="primary",
+            diff_text="+ x = 1\n",
+            base_repo=REPO_ROOT,
+            provider_fn=capture_provider,
+            env={"ANTHROPIC_API_KEY": "step-only-key"},
+        )
+        self.assertEqual(res.verdict, "PASS")
+        self.assertIn(
+            "## Trusted Human Decisions Ledger (docs/DECISIONS.md from BASE_SHA)",
+            captured["usr"],
+        )
+        self.assertIn("DEC-001", captured["usr"])
+
     def test_run_review_retries_once_and_fails_closed_on_stall(self) -> None:
         calls = {"n": 0}
 
