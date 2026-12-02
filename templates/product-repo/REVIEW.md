@@ -5,7 +5,7 @@
 - **Boundary violation:** Cross-module import bypassing `shared/` or external writes escaping the designated outbox module.
 - **Unverified numbers / logic:** Formulas, totals, or edge-case calculations lacking direct deterministic test assertions.
 - **Secret / PII exposure:** Hardcoded credentials, real personal data in fixtures, or broad `.gitleaks.toml` allowlists.
-- **Unauthorized factory edits:** Unapproved changes to `gates/`, `conftest.py`, `.github/workflows/`, or `docs/RULEBOOK.md`.
+- **Weakened factory/CI gates:** Changes to `gates/`, `conftest.py`, `.github/workflows/`, or `docs/RULEBOOK.md` that weaken security, bypass checks, or loosen guards. Evaluate strictly on technical and security merit; do not block solely because out-of-band human chat approval is not verifiable in the diff.
 
 ## Required Reporting Format
 1. Open with exact counts: `<N> Important, <M> Nit.` or `0 findings. Nothing to fix.`

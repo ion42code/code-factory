@@ -83,6 +83,7 @@ class TestAiReview(unittest.TestCase):
             pr_number="12",
         )
         self.assertIn("UNTRUSTED_PR_DIFF", sys_p)
+        self.assertIn("out-of-band human chat approval", sys_p)
         self.assertIn("<UNTRUSTED_PR_DIFF>", usr_p)
         self.assertIn("# Review Rules", usr_p)
         self.assertIn("# Arch Map", usr_p)
