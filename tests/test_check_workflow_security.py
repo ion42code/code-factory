@@ -21,11 +21,13 @@ class TestCheckWorkflowSecurity(unittest.TestCase):
         self.assertIn("if: github.event.pull_request.state == 'open'", ai_wf)
         self.assertNotIn("PYTHONPATH=_factory", ai_wf)
 
-        ci_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-ci.yml").read_text(encoding="utf-8")
+        ci_wf = (REPO_ROOT / ".github/workflows/reusable-ci.yml").read_text(encoding="utf-8")
         self.assertIn('mv _factory "$RUNNER_TEMP/_factory"', ci_wf)
         self.assertIn('--config-ref "$BASE_SHA"', ci_wf)
-        self.assertIn("needs: [plan, test-shard]", ci_wf)
+        self.assertIn("needs: [plan, test-shard, web-checks]", ci_wf)
         self.assertIn("name: Tests", ci_wf)
+        self.assertIn("web-checks:", ci_wf)
+        self.assertIn("web_dir:", ci_wf)
         self.assertIn("skip_draft_prs", ci_wf)
         self.assertIn("!cancelled()", ci_wf)
         self.assertNotIn("PYTHONPATH=_factory", ci_wf)
@@ -34,6 +36,11 @@ class TestCheckWorkflowSecurity(unittest.TestCase):
         self.assertIn("ruff check .", hygiene_wf)
         self.assertIn("max_lines:", hygiene_wf)
         self.assertIn("--max-lines", hygiene_wf)
+        self.assertIn("extra_module_roots:", hygiene_wf)
+        self.assertIn("--extra-module-roots", hygiene_wf)
+
+        tpl_review_md = (REPO_ROOT / "templates" / "product-repo" / "REVIEW.md").read_text(encoding="utf-8")
+        self.assertIn("## Threat Model & Severity Bar", tpl_review_md)
 
         revert_wf = (REPO_ROOT / ".github" / "workflows" / "reusable-auto-revert.yml").read_text(encoding="utf-8")
         self.assertIn("::warning::AUTO_REVERT_TOKEN is not configured", revert_wf)

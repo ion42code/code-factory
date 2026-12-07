@@ -1,5 +1,10 @@
 # Product Review Checklist
 
+## Threat Model & Severity Bar
+- **Deployment scope:** `<e.g., Local single-user app / Internal team tool / Public multi-tenant API>` — calibrate `Important` findings to real threats inside this trust boundary.
+- **What is `Important`:** Data loss, real secret/PII leaks, broken core invariants, regressions, or weakened CI/test gates.
+- **What is `Nit` (do not block merge):** Style polish, micro-optimizations, or hypothetical adversarial inputs outside the deployment scope above.
+
 ## High-Cost Failure Modes
 - **Data loss / destructive migration:** Live-DB schema change without a migration test exercising the prior schema shape.
 - **Boundary violation:** Cross-module import bypassing `shared/` or external writes escaping the designated outbox module.

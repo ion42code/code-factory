@@ -99,6 +99,57 @@ class TestScopeSelector(unittest.TestCase):
             self.assertEqual(cfg["module_root"], "modules")
             self.assertEqual(cfg["module_test_map"], {"billing": ["tests/billing"]})
 
+    def test_web_dir_scoping_and_extra_module_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._build_layout(Path(tmp))
+            (root / "web" / "src").mkdir(parents=True)
+            (root / "web" / "src" / "App.tsx").write_text("export default () => null;\n", encoding="utf-8")
+
+            # Web-only PR skips Python tests and runs web checks
+            web_only = select_scope(
+                ["web/src/App.tsx", "docs/NOTES.md"],
+                root,
+                module_root="modules",
+                extra_module_roots=["api", "worker", "cli", "web"],
+                web_dir="web",
+            )
+            self.assertFalse(web_only.run_full_suite)
+            self.assertTrue(web_only.run_web)
+            self.assertEqual(web_only.selected_tests, [])
+            self.assertEqual(web_only.changed_modules, ["web"])
+
+            # Mixed billing + web PR runs scoped billing tests + web checks (not full Python suite)
+            mixed = select_scope(
+                ["modules/billing/invoice.py", "web/src/App.tsx"],
+                root,
+                module_root="modules",
+                extra_module_roots=["api", "worker", "cli", "web"],
+                web_dir="web",
+            )
+            self.assertFalse(mixed.run_full_suite)
+            self.assertTrue(mixed.run_web)
+            self.assertEqual(mixed.selected_tests, ["tests/billing"])
+            self.assertEqual(mixed.changed_modules, ["billing", "web"])
+
+            # Python-only PR leaves run_web=False
+            py_only = select_scope(
+                ["modules/billing/invoice.py"],
+                root,
+                module_root="modules",
+                web_dir="web",
+            )
+            self.assertFalse(py_only.run_web)
+
+            # Workflow change triggers both full Python suite and web checks
+            wf_change = select_scope(
+                [".github/workflows/ci.yml"],
+                root,
+                module_root="modules",
+                web_dir="web",
+            )
+            self.assertTrue(wf_change.run_full_suite)
+            self.assertTrue(wf_change.run_web)
+
 
 if __name__ == "__main__":
     unittest.main()

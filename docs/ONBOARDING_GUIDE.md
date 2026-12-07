@@ -98,10 +98,12 @@ Edit only the product-specific details (keep doc files under their hard line cap
 4. **`.github/workflows/ci.yml`:**
    - Set `install_command` to match your repo (e.g., `python3 -m pip install -r requirements.txt -r requirements-dev.txt` or `uv sync` or `python3 -m pip install -e .[dev]`).
    - Make sure `pytest`, `pytest-split`, and `pytest-rerunfailures` are installed by `install_command`.
-   - Leave `shards: 1` until you profile `test_durations.json` and actually need sharding.
+   - Leave `shards: 1` until full CI exceeds ~3 minutes. To enable sharding, generate `test_durations.json` (`pytest --store-durations --durations-path test_durations.json`), commit it, and bump `shards: 2` or `3`.
+   - If your repo includes a Node.js / TypeScript frontend (e.g. `web/`), pass `web_dir: "web"` (and optionally `node_version` / `web_command`) to run `npm ci && npm run typecheck && npm run build` under the same single `Tests` check and skip unrelated Python tests on `web/`-only PRs.
    - The starter `ci.yml` enables `skip_draft_prs: true` paired with `pull_request.types: [opened, synchronize, reopened, ready_for_review]` so draft PRs wait for AI review before burning CI slots. (Existing repos upgrading to `skip_draft_prs: true` must add `ready_for_review` to `ci.yml` at the same time.)
 5. **`.github/workflows/hygiene.yml`:**
    - Runs `ruff check .` automatically using `main`'s lint config (`run_ruff: true` default), warns at `warn_lines: 300`, and fails hard at `max_lines: 600` in the starter template (configurable; set `0` to disable hard failure).
+   - If your repo has top-level composition roots alongside `module_root` (e.g., `api/`, `worker/`, `cli/`, `web/`), pass `extra_module_roots: "api,worker,cli,web"` so one-module-per-PR enforcement covers them too.
 6. **`.github/workflows/review.yml`:**
    - Choose `primary_provider` / `secondary_provider` (`anthropic`, `openai`, `gemini`, or `dry-run` while testing) and update `primary_model` / `secondary_model` to your preferred current model IDs + matching secret names (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY`).
    - Omit `ready_for_review` from `review.yml`'s `pull_request_target.types` so marking a reviewed draft PR ready does not trigger a duplicate review pass.

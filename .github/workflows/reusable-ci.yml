@@ -43,6 +43,18 @@ on:
         description: "Path to pytest-split durations JSON"
         type: string
         default: "test_durations.json"
+      web_dir:
+        description: "Optional frontend directory (e.g. 'web') to typecheck/build in CI"
+        type: string
+        default: ""
+      node_version:
+        description: "Node.js version used when web_dir is configured"
+        type: string
+        default: "22"
+      web_command:
+        description: "Command executed inside web_dir when web checks run"
+        type: string
+        default: "npm ci && npm run typecheck && npm run build"
 
 permissions:
   contents: read
@@ -57,6 +69,7 @@ jobs:
       run_full_suite: ${{ steps.scope.outputs.run_full_suite }}
       selected_tests: ${{ steps.scope.outputs.selected_tests }}
       changed_test_files: ${{ steps.scope.outputs.changed_test_files }}
+      run_web: ${{ steps.scope.outputs.run_web }}
       shard_matrix: ${{ steps.matrix.outputs.shard_matrix }}
     steps:
       - name: Checkout product repo
@@ -89,17 +102,28 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           FORCE_FULL: ${{ inputs.force_full_suite }}
+          WEB_DIR: ${{ inputs.web_dir }}
         run: |
           if [ "$EVENT_NAME" != "pull_request" ] || [ "$FORCE_FULL" = "true" ]; then
             echo "run_full_suite=true" >> "$GITHUB_OUTPUT"
             echo "selected_tests=tests" >> "$GITHUB_OUTPUT"
             echo "changed_test_files=" >> "$GITHUB_OUTPUT"
+            if [ -n "$WEB_DIR" ]; then
+              echo "run_web=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run_web=false" >> "$GITHUB_OUTPUT"
+            fi
           else
+            EXTRA_ARGS=()
+            if [ -n "$WEB_DIR" ]; then
+              EXTRA_ARGS+=(--web-dir "$WEB_DIR")
+            fi
             PYTHONPATH="$RUNNER_TEMP/_factory" python3 -m factory_cli.scope_selector \
               --repo . \
               --base-ref "$BASE_SHA" \
               --head-ref HEAD \
               --config-ref "$BASE_SHA" \
+              "${EXTRA_ARGS[@]}" \
               --github-output "$GITHUB_OUTPUT"
           fi
 
@@ -119,7 +143,9 @@ jobs:
 
   test-shard:
     name: Test shard (${{ matrix.shard }})
-    if: github.event_name != 'pull_request' || !inputs.skip_draft_prs || !github.event.pull_request.draft
+    if: >-
+      (github.event_name != 'pull_request' || !inputs.skip_draft_prs || !github.event.pull_request.draft)
+      && (needs.plan.outputs.selected_tests != '' || needs.plan.outputs.run_web != 'true')
     needs: plan
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 30
@@ -220,20 +246,75 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  web-checks:
+    name: Web checks
+    if: >-
+      (github.event_name != 'pull_request' || !inputs.skip_draft_prs || !github.event.pull_request.draft)
+      && inputs.web_dir != ''
+      && needs.plan.outputs.run_web == 'true'
+    needs: plan
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout product repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: ${{ hashFiles(format('{0}/package-lock.json', inputs.web_dir)) != '' && 'npm' || '' }}
+          cache-dependency-path: ${{ hashFiles(format('{0}/package-lock.json', inputs.web_dir)) != '' && format('{0}/package-lock.json', inputs.web_dir) || '' }}
+
+      - name: Run web typecheck & build
+        working-directory: ${{ inputs.web_dir }}
+        env:
+          WEB_CMD: ${{ inputs.web_command }}
+        run: |
+          bash -euo pipefail -c "$WEB_CMD"
+
   tests:
     name: Tests
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !inputs.skip_draft_prs || !github.event.pull_request.draft) }}
-    needs: [plan, test-shard]
+    needs: [plan, test-shard, web-checks]
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 5
     steps:
-      - name: Verify all test shards succeeded
+      - name: Verify all required test jobs succeeded
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           SHARDS_RESULT: ${{ needs.test-shard.result }}
+          WEB_RESULT: ${{ needs.web-checks.result }}
+          SELECTED_TESTS: ${{ needs.plan.outputs.selected_tests }}
+          RUN_WEB: ${{ needs.plan.outputs.run_web }}
+          WEB_DIR: ${{ inputs.web_dir }}
         run: |
-          if [ "$PLAN_RESULT" != "success" ] || [ "$SHARDS_RESULT" != "success" ]; then
-            echo "ERROR: Tests gate failed (plan=${PLAN_RESULT}, test-shard=${SHARDS_RESULT})." >&2
+          if [ "$PLAN_RESULT" != "success" ]; then
+            echo "ERROR: Tests gate failed (plan=${PLAN_RESULT})." >&2
             exit 1
           fi
-          echo "All test shards passed."
+          EXPECT_PYTHON="true"
+          if [ -z "$SELECTED_TESTS" ] && [ "$RUN_WEB" = "true" ]; then
+            EXPECT_PYTHON="false"
+          fi
+          if [ "$EXPECT_PYTHON" = "true" ] && [ "$SHARDS_RESULT" != "success" ]; then
+            echo "ERROR: Tests gate failed (test-shard=${SHARDS_RESULT})." >&2
+            exit 1
+          fi
+          if [ "$EXPECT_PYTHON" = "false" ] && [ "$SHARDS_RESULT" != "skipped" ] && [ "$SHARDS_RESULT" != "success" ]; then
+            echo "ERROR: Tests gate failed (test-shard=${SHARDS_RESULT})." >&2
+            exit 1
+          fi
+          if [ -n "$WEB_DIR" ] && [ "$RUN_WEB" = "true" ]; then
+            if [ "$WEB_RESULT" != "success" ]; then
+              echo "ERROR: Tests gate failed (web-checks=${WEB_RESULT})." >&2
+              exit 1
+            fi
+          elif [ "$WEB_RESULT" != "skipped" ] && [ "$WEB_RESULT" != "success" ]; then
+            echo "ERROR: Tests gate failed (web-checks=${WEB_RESULT})." >&2
+            exit 1
+          fi
+          echo "All required checks passed (test-shard=${SHARDS_RESULT}, web-checks=${WEB_RESULT})."
