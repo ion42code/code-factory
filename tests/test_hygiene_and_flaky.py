@@ -62,6 +62,37 @@ class TestFixHasTestAndPrHygiene(unittest.TestCase):
         self.assertFalse(bad_res.ok)
         self.assertEqual(len(bad_res.errors), 2)
 
+    def test_pr_hygiene_extra_module_roots_enforces_composition_layers(self) -> None:
+        web_only = check_pr_hygiene(
+            pr_body="Closes #90",
+            changed_files=["web/src/page.tsx", "web/src/api.ts"],
+            changed_lines=80,
+            module_root="modules",
+            extra_module_roots=["api", "worker", "cli", "web"],
+        )
+        self.assertTrue(web_only.ok)
+        self.assertEqual(web_only.changed_modules, ["web"])
+
+        mixed_roots = check_pr_hygiene(
+            pr_body="Closes #91",
+            changed_files=["api/routes.py", "web/src/page.tsx"],
+            changed_lines=80,
+            module_root="modules",
+            extra_module_roots=["api", "worker", "cli", "web"],
+        )
+        self.assertFalse(mixed_roots.ok)
+        self.assertEqual(mixed_roots.changed_modules, ["api", "web"])
+
+        domain_plus_root = check_pr_hygiene(
+            pr_body="Closes #92",
+            changed_files=["modules/chapters/service.py", "api/routes.py"],
+            changed_lines=80,
+            module_root="modules",
+            extra_module_roots=["api", "worker", "cli", "web"],
+        )
+        self.assertFalse(domain_plus_root.ok)
+        self.assertEqual(domain_plus_root.changed_modules, ["api", "chapters"])
+
 
 class TestFlakyReportAndAudit(unittest.TestCase):
     def test_junit_retry_detection_and_14_day_ledger(self) -> None:

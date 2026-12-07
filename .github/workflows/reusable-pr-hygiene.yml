@@ -31,6 +31,10 @@ on:
         description: "Optional module root subdirectory (e.g. src)"
         type: string
         default: ""
+      extra_module_roots:
+        description: "Optional comma-separated top-level composition roots (e.g. api,worker,cli,web)"
+        type: string
+        default: ""
       allow_multi_module:
         description: "Disable one-module-per-PR gate when true"
         type: boolean
@@ -100,12 +104,16 @@ jobs:
           WARN_LINES: ${{ inputs.warn_lines }}
           MAX_LINES: ${{ inputs.max_lines }}
           MODULE_ROOT: ${{ inputs.module_root }}
+          EXTRA_MODULE_ROOTS: ${{ inputs.extra_module_roots }}
           ALLOW_MULTI: ${{ inputs.allow_multi_module }}
         run: |
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
           EXTRA_ARGS=()
           if [ -n "$MODULE_ROOT" ]; then
             EXTRA_ARGS+=(--module-root "$MODULE_ROOT")
+          fi
+          if [ -n "$EXTRA_MODULE_ROOTS" ]; then
+            EXTRA_ARGS+=(--extra-module-roots "$EXTRA_MODULE_ROOTS")
           fi
           if [ "$ALLOW_MULTI" = "true" ]; then
             EXTRA_ARGS+=(--allow-multi-module)

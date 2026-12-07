@@ -15,6 +15,7 @@ from factory_cli.scope_selector import (
     DEFAULT_NON_MODULE_PREFIXES,
     extract_module_name,
     get_changed_files_git,
+    parse_csv_roots,
 )
 
 CLOSES_ISSUE_RE = re.compile(
@@ -61,6 +62,7 @@ def check_pr_hygiene(
     require_issue_link: bool = True,
     module_root: str | None = None,
     non_module_prefixes: Sequence[str] = DEFAULT_NON_MODULE_PREFIXES,
+    extra_module_roots: Sequence[str] = (),
 ) -> PrHygieneResult:
     errors: list[str] = []
     warnings: list[str] = []
@@ -84,7 +86,10 @@ def check_pr_hygiene(
             for f in changed_files
             if (
                 mod := extract_module_name(
-                    f, module_root=module_root, non_module_prefixes=non_module_prefixes
+                    f,
+                    module_root=module_root,
+                    non_module_prefixes=non_module_prefixes,
+                    extra_module_roots=extra_module_roots,
                 )
             )
             is not None
@@ -118,6 +123,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--warn-lines", type=int, default=300)
     parser.add_argument("--max-lines", type=int, default=None)
     parser.add_argument("--module-root", default=None)
+    parser.add_argument(
+        "--extra-module-roots",
+        default="",
+        help="Optional comma-separated top-level composition roots (e.g. 'api,worker,cli,web').",
+    )
     parser.add_argument("--allow-multi-module", action="store_true")
     parser.add_argument("--skip-issue-check", action="store_true")
     parser.add_argument("--json", action="store_true", dest="as_json")
@@ -151,6 +161,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         enforce_single_module=not args.allow_multi_module,
         require_issue_link=not args.skip_issue_check,
         module_root=args.module_root,
+        extra_module_roots=parse_csv_roots(args.extra_module_roots),
     )
 
     if args.as_json:
